@@ -36,10 +36,24 @@ export const phoenix = new PhoenixKeyClient({
 
 ## Step 2 — Login flow (login page)
 
+> **Origin and the QR domain.** The server binds a login session to the
+> `Origin` header of the `init` call. With **no** `Origin`, only the
+> self-issued app label (`app.phoenixkey.self`) can approve it; any other
+> `domain` is rejected with code **1316** `SESSION_DOMAIN_MISMATCH`. With an
+> `Origin` that is a registered domain, the server authenticates that domain and
+> the approve step must carry the same one — i.e. the `dom` in the QR
+> (`config.domain`) must be the domain in `Origin`. Browsers attach `Origin`
+> themselves (scripts cannot set it), so browser code calls `initSession()`
+> as-is. A Node/server integration must pass it:
+> `initSession({ origin: "https://orilife.com" })` — `https://host[:port]`, no
+> path. The option is validated everywhere but only sent outside a browser.
+
 ```ts
 import QRCode from "qrcode";
 
 const init = await phoenix.auth.initSession();
+// Node/server (no browser attaching `Origin`):
+//   await phoenix.auth.initSession({ origin: "https://orilife.com" });
 
 // Render QR
 await QRCode.toCanvas(canvasEl, phoenix.auth.buildQrPayload(init), {
