@@ -4,6 +4,10 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ## Chưa phát hành
 
+### Sửa
+
+- `AuthModule.initSession(opts?: { origin?: string })`: gửi header `Origin` khi có `origin` (Node/server; trình duyệt tự gắn Origin nên tuỳ chọn không được gửi ở đó). `origin` phải là `https://host[:port]` không path, sai dạng thì ném lỗi trước khi đi mạng. **Vì sao.** Máy chủ (PhoenixKey-Database #835) chỉ cho phiên `init` không `Origin` được approve với `domain` = `app.phoenixkey.self`; domain khác nhận mã 1316 `SESSION_DOMAIN_MISMATCH`, trong khi `buildQrPayload` dùng `config.domain` làm `dom` ⟹ tích hợp máy chủ Node theo tài liệu cũ nhận 1316.
+
 ### Gỡ (thay đổi phá vỡ tương thích)
 
 - Gỡ `WakemeModule.buildGetLamp()` và `submitGetLamp()` (hai đường lẻ `build` và `submit` ngay dưới `/wakeme/`, không có đoạn `activation/`) cùng hai kiểu `WakemeBuildRequest`, `WakemeBuildResponse` khỏi `src/wakeme.ts` và khỏi export của gói. `WakemeSubmitResponse` giữ lại (còn dùng cho `repinSubmit`).

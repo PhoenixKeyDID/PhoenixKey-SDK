@@ -47,6 +47,27 @@ function base64UrlEncode(input: string): string {
   return b64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
+/**
+ * `Origin` hợp lệ: `http(s)://host[:port]`, không userinfo/path/query/fragment.
+ * `new URL(x).origin` phải bằng đúng chuỗi vào (không chuẩn hoá âm thầm,
+ * không dấu `/` cuối).
+ */
+function assertOrigin(origin: string): void {
+  let ok = false;
+  if (typeof origin === "string" && /^https?:\/\/[^/?#@\s]+$/.test(origin)) {
+    try {
+      ok = new URL(origin).origin === origin;
+    } catch {
+      ok = false;
+    }
+  }
+  if (!ok) {
+    throw new Error(
+      `initSession: origin must be https://host[:port] with no path, got ${JSON.stringify(origin)}`,
+    );
+  }
+}
+
 export class AuthModule {
   private readonly fetch: ReturnType<typeof createFetcher>;
   private readonly sseBaseUrl: string;
@@ -69,16 +90,43 @@ export class AuthModule {
    * Backend tạo session_id (UUIDv7) + challenge 32B hex + temp_token JWT (5min)
    * và lưu vào Redis với status=pending.
    *
+   * **Origin và miền trong QR.** Máy chủ ràng buộc phiên với header `Origin`
+   * của lần gọi init:
+   * - Có `Origin` là miền đã đăng ký ⟹ máy chủ chứng thực miền đó, và lúc
+   *   approve `domain` (trường `dom` trong QR) PHẢI khớp nó.
+   * - KHÔNG có `Origin` ⟹ chỉ app tự cấp (`app.phoenixkey.self`) duyệt được;
+   *   mọi `domain` khác bị từ chối với mã 1316 `SESSION_DOMAIN_MISMATCH`.
+   *
+   * Vì vậy tích hợp phía máy chủ Node (không có trình duyệt tự gắn Origin)
+   * phải truyền `opts.origin` = miền khớp `config.domain` dùng làm `dom` trong
+   * {@link buildQrPayload}.
+   *
+   * `opts.origin` dành cho Node/server. Trình duyệt tự gửi `Origin` và cấm
+   * script đặt header này, nên khi chạy trong trình duyệt (`window` tồn tại)
+   * tuỳ chọn vẫn được kiểm dạng nhưng KHÔNG được gửi đi.
+   *
+   * @param opts.origin  `https://host[:port]`, không path/query/fragment
+   *                     (`http://` chỉ nên dùng cho localhost khi phát triển).
+   * @throws Error khi `origin` sai dạng (không đi mạng).
+   *
    * @example
    * ```ts
+   * // Trình duyệt: trình duyệt tự gắn Origin
    * const init = await client.auth.initSession();
+   *
+   * // Node/server: tự khai Origin, khớp domain của cấu hình
+   * const init = await client.auth.initSession({ origin: "https://orilife.com" });
    * const qrPayload = client.auth.buildQrPayload(init);
    * renderQR(qrPayload);  // dùng `qrcode` library hoặc tương đương
    * ```
    */
-  async initSession(): Promise<LoginSessionInit> {
+  async initSession(opts?: { origin?: string }): Promise<LoginSessionInit> {
+    const origin = opts?.origin;
+    if (origin !== undefined) assertOrigin(origin);
+    const sendOrigin = origin !== undefined && typeof window === "undefined";
     return this.fetch<LoginSessionInit>("/auth/session/init", {
       method: "POST",
+      ...(sendOrigin ? { headers: { Origin: origin } } : {}),
     });
   }
 
