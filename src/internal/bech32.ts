@@ -17,7 +17,9 @@ export type Bech32ErrorKind =
   | "BAD_CHAR"
   | "TOO_SHORT"
   | "BAD_CHECKSUM"
-  | "TOO_LONG";
+  | "TOO_LONG"
+  | "BAD_PADDING"
+  | "BAD_HRP";
 
 export class Bech32Error extends Error {
   readonly kind: Bech32ErrorKind;
@@ -94,11 +96,26 @@ export function bech32Decode(addr: string, opts: Bech32Options = {}): { hrp: str
       out.push((acc >> bits) & 0xff);
     }
   }
+  // BIP-173: leftover bits after regrouping must be fewer than 5 and all zero.
+  // Otherwise one address would have several accepted spellings.
+  if (bits >= 5) {
+    throw new Bech32Error("BAD_PADDING", "Invalid bech32 address (excess padding)");
+  }
+  if (((acc << (8 - bits)) & 0xff) !== 0) {
+    throw new Bech32Error("BAD_PADDING", "Invalid bech32 address (non-zero padding)");
+  }
   return { hrp, data: Uint8Array.from(out) };
 }
 
 /** Encode raw bytes with a prefix into a lowercase bech32 string. */
 export function bech32Encode(hrp: string, data: Uint8Array, opts: Bech32Options = {}): string {
+  if (hrp.length === 0) throw new Bech32Error("BAD_HRP", "Invalid bech32 prefix (empty)");
+  for (let i = 0; i < hrp.length; i++) {
+    const c = hrp.charCodeAt(i);
+    if (c < 33 || c > 126 || (c >= 65 && c <= 90)) {
+      throw new Bech32Error("BAD_HRP", "Invalid bech32 prefix (upper-case or out-of-range character)");
+    }
+  }
   const five: number[] = [];
   let acc = 0;
   let bits = 0;

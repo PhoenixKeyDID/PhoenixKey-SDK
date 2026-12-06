@@ -1,4 +1,7 @@
+import { Bech32Error, bech32Decode, bech32Encode } from "../src/internal/bech32";
+import { paymentKeyHashFromAddress } from "../src/wallet";
 import {
+  type EggAddress,
   EggAddressFormatError,
   assertEggAddressShape,
   displayEggAddress,
@@ -117,3 +120,59 @@ function encodeRawForTest(hrp: string, raw: Uint8Array): string {
   for (let i = 0; i < 6; i++) five.push((m >>> (5 * (5 - i))) & 31);
   return hrp + "1" + five.map((v) => CS[v]).join("");
 }
+
+describe("egg address hardening", () => {
+  // CIP-19 type-7 vector and its non-canonical spelling (non-zero padding bits).
+  const CANON = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtcyjy7wx";
+  const NONCANON = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtl9tnw0r";
+
+  it("accepts the canonical CIP-19 vector", () => {
+    expect(assertEggAddressShape(CANON, "mainnet")).toHaveLength(56);
+  });
+
+  it("rejects non-zero padding bits in both entry points", () => {
+    expect(codeOf(() => assertEggAddressShape(NONCANON, "mainnet"))).toBe("BAD_BECH32");
+    expect(isEggAddressShape(NONCANON, "mainnet")).toBe(false);
+    expect(() => paymentKeyHashFromAddress(NONCANON)).toThrow(/padding/);
+    expect(() => bech32Decode(NONCANON)).toThrow(Bech32Error);
+  });
+
+  it("rejects non-string input with INVALID_INPUT_TYPE", () => {
+    expect(codeOf(() => assertEggAddressShape(undefined as unknown as string, "mainnet"))).toBe("INVALID_INPUT_TYPE");
+    expect(codeOf(() => displayEggAddress(null as unknown as EggAddress))).toBe("INVALID_INPUT_TYPE");
+    expect(
+      codeOf(() => displayEggAddress({ bech32: 5 as unknown as string, index: 0, network: "mainnet" })),
+    ).toBe("INVALID_INPUT_TYPE");
+    expect(codeOf(() => encodeEnterpriseScriptAddress(undefined as unknown as string, "mainnet"))).toBe(
+      "INVALID_INPUT_TYPE",
+    );
+  });
+
+  it("isEggAddressShape swallows only EggAddressFormatError", () => {
+    expect(isEggAddressShape("not an address", "mainnet")).toBe(false);
+    expect(isEggAddressShape(undefined as unknown as string, "mainnet")).toBe(false);
+    // An unknown network is a caller bug but still an EggAddressFormatError.
+    expect(isEggAddressShape(CANON, "nope" as unknown as "mainnet")).toBe(false);
+    // A foreign error must propagate.
+    const spy = jest.spyOn(String.prototype, "toLowerCase").mockImplementation(() => {
+      throw new RangeError("boom");
+    });
+    try {
+      expect(() => isEggAddressShape(CANON, "mainnet")).toThrow(RangeError);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("rejects upper-case credential hex", () => {
+    expect(codeOf(() => encodeEnterpriseScriptAddress(CRED.toUpperCase(), "mainnet"))).toBe("BAD_CREDENTIAL");
+  });
+
+  it("bech32Encode rejects upper-case or out-of-range prefix characters", () => {
+    const d = new Uint8Array(4);
+    expect(() => bech32Encode("ADDR", d)).toThrow(Bech32Error);
+    expect(() => bech32Encode("ad dr", d)).toThrow(Bech32Error);
+    expect(() => bech32Encode("", d)).toThrow(Bech32Error);
+    expect(() => bech32Decode(bech32Encode("addr", d))).not.toThrow();
+  });
+});

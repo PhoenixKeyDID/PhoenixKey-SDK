@@ -27,7 +27,7 @@ export interface EggAddress {
 /** What the host app renders. */
 export interface EggAddressDisplay {
   address: string;
-  /** Shortened form, e.g. `addr1q9...x7k2m`. */
+  /** Shortened form, e.g. `addr1w8phkx...tcyjy7wx`. */
   short: string;
   index: number;
   network: EggNetwork;
@@ -43,7 +43,8 @@ export type EggAddressErrorCode =
   | "WRONG_LENGTH"
   | "BAD_CREDENTIAL"
   | "BAD_INDEX"
-  | "BAD_NETWORK";
+  | "BAD_NETWORK"
+  | "INVALID_INPUT_TYPE";
 
 export class EggAddressFormatError extends Error {
   readonly code: EggAddressErrorCode;
@@ -68,6 +69,13 @@ function networkNibble(network: EggNetwork): number {
   return network === "mainnet" ? 1 : 0;
 }
 
+function requireString(v: unknown, what: string): string {
+  if (typeof v !== "string") {
+    throw new EggAddressFormatError("INVALID_INPUT_TYPE", `${what} must be a string`);
+  }
+  return v;
+}
+
 function decodeAddress(s: string): { hrp: string; data: Uint8Array } {
   if (s.length === 0) throw new EggAddressFormatError("EMPTY", "address is empty");
   try {
@@ -80,9 +88,10 @@ function decodeAddress(s: string): { hrp: string; data: Uint8Array } {
   }
 }
 
-function hexToBytes(hex: string): Uint8Array {
-  if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== CREDENTIAL_BYTES * 2) {
-    throw new EggAddressFormatError("BAD_CREDENTIAL", `credential must be ${CREDENTIAL_BYTES} bytes of hex (${CREDENTIAL_BYTES * 2} characters)`);
+function hexToBytes(hexIn: unknown): Uint8Array {
+  const hex = requireString(hexIn, "credential");
+  if (!/^[0-9a-f]+$/.test(hex) || hex.length !== CREDENTIAL_BYTES * 2) {
+    throw new EggAddressFormatError("BAD_CREDENTIAL", `credential must be ${CREDENTIAL_BYTES} bytes of lower-case hex (${CREDENTIAL_BYTES * 2} characters)`);
   }
   const out = new Uint8Array(CREDENTIAL_BYTES);
   for (let i = 0; i < CREDENTIAL_BYTES; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
@@ -91,7 +100,8 @@ function hexToBytes(hex: string): Uint8Array {
 
 /**
  * Encode an enterprise address (script payment credential, no stake part)
- * from a 28-byte credential hash given as hex.
+ * from a 28-byte credential hash given as lower-case hex (upper-case is
+ * rejected so a string round-trip compare never silently differs).
  */
 export function encodeEnterpriseScriptAddress(credentialHex: string, network: EggNetwork): string {
   const cred = hexToBytes(credentialHex);
@@ -104,12 +114,16 @@ export function encodeEnterpriseScriptAddress(credentialHex: string, network: Eg
 
 /**
  * Check that `address` has the egg address shape for `network`: right
- * prefix, valid checksum, enterprise-script header for that network, 28-byte
- * credential. Returns the credential hex. Throws EggAddressFormatError.
+ * prefix, valid checksum with canonical padding, enterprise-script header for
+ * that network, 28-byte credential. Returns the credential as lower-case hex.
+ * Throws EggAddressFormatError.
+ *
+ * This checks the SHAPE of a CIP-19 type-7 address (script hash, no stake
+ * part) only. It does not prove the address is an egg of the caller.
  */
 export function assertEggAddressShape(address: string, network: EggNetwork): string {
   const expectedHrp = hrpFor(network);
-  const { hrp, data } = decodeAddress(address);
+  const { hrp, data } = decodeAddress(requireString(address, "address"));
   if (hrp !== expectedHrp) {
     throw new EggAddressFormatError("WRONG_HRP", `expected prefix ${expectedHrp} for ${network}, got ${hrp}`);
   }
@@ -126,13 +140,20 @@ export function assertEggAddressShape(address: string, network: EggNetwork): str
   return Array.from(data.slice(1), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Boolean form of {@link assertEggAddressShape}; never throws. */
+/**
+ * Boolean form of {@link assertEggAddressShape}. Returns false for any
+ * malformed address (EggAddressFormatError); other errors propagate.
+ *
+ * Only the SHAPE of a type-7 address (script hash, no stake part) is checked.
+ * Any such address passes, so this is not an ownership check.
+ */
 export function isEggAddressShape(address: string, network: EggNetwork): boolean {
   try {
     assertEggAddressShape(address, network);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e instanceof EggAddressFormatError) return false;
+    throw e;
   }
 }
 
@@ -140,8 +161,15 @@ export function isEggAddressShape(address: string, network: EggNetwork): boolean
  * Build the display object for an address that the core library already
  * computed. Throws EggAddressFormatError for any malformed input; never
  * returns an empty string.
+ *
+ * Only the SHAPE of a type-7 address (script hash, no stake part) is checked.
+ * It does not prove the address is an egg of the caller, and `index` is a
+ * display label that is not bound to the address.
  */
 export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
+  if (egg === null || typeof egg !== "object") {
+    throw new EggAddressFormatError("INVALID_INPUT_TYPE", "egg must be an object");
+  }
   if (!Number.isSafeInteger(egg.index) || egg.index < 0) {
     throw new EggAddressFormatError("BAD_INDEX", "index must be a non-negative integer");
   }
