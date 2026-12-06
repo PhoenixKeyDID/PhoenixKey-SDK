@@ -7,7 +7,8 @@
  * string, and DISPLAY an address that the core library computed elsewhere.
  * It never computes the credential itself.
  *
- * Release scope: Preprod (`"testnet"`) only. Mainnet is closed until the
+ * Release scope: the test network only (`"testnet"`, network id 0, shared by
+ * Preprod and Preview; the address does not tell them apart). Mainnet is closed until the
  * `egg_addr` script hash is frozen, so every function here rejects
  * `"mainnet"` with `EggAddressFormatError` code `NETWORK_NOT_OPEN`
  * (fail-closed), including for `addr1w...` input. A mainnet address must
@@ -39,7 +40,7 @@ export interface EggAddress {
 /** What the host app renders. */
 export interface EggAddressDisplay {
   address: string;
-  /** Shortened form, e.g. `addr_test1wrcy64...agxfan`. */
+  /** Shortened form, e.g. `addr_test1wrphk...l6szpr`. */
   short: string;
   index: number;
   network: EggNetwork;
@@ -50,7 +51,7 @@ function requireOpenNetwork(network: EggNetwork): void {
   if (network === "mainnet") {
     throw new EggAddressFormatError(
       "NETWORK_NOT_OPEN",
-      "mainnet is not open: egg addresses are released on testnet (Preprod) only",
+      "mainnet is not open: egg addresses are released on the test network (network id 0: Preprod and Preview) only",
     );
   }
 }
@@ -68,7 +69,7 @@ export function encodeEnterpriseScriptAddress(credentialHex: string, network: Eg
 
 /**
  * Check that `address` has the egg address shape for `network`: right
- * prefix (`addr_test`), valid checksum with canonical padding,
+ * prefix (`addr_test`, network id 0: Preprod and Preview alike), valid checksum with canonical padding,
  * enterprise-script header for that network, 28-byte credential. Returns the
  * credential as lower-case hex. Throws EggAddressFormatError; `"mainnet"`
  * throws `NETWORK_NOT_OPEN`.
@@ -81,9 +82,24 @@ export function assertEggAddressShape(address: string, network: EggNetwork): str
   return assertEggAddressShapeAnyNetwork(address, network);
 }
 
+/** Codes that mean "this address string is not an egg address" (vs a caller bug). */
+const SHAPE_REJECTION_CODES: ReadonlySet<EggAddressErrorCode> = new Set<EggAddressErrorCode>([
+  "EMPTY",
+  "MIXED_CASE",
+  "BAD_BECH32",
+  "BAD_CHECKSUM",
+  "WRONG_HRP",
+  "WRONG_HEADER",
+  "WRONG_LENGTH",
+  "INVALID_INPUT_TYPE",
+  "NETWORK_NOT_OPEN",
+]);
+
 /**
- * Boolean form of {@link assertEggAddressShape}. Returns false for any
- * malformed address and for mainnet (not open); other errors propagate.
+ * Boolean form of {@link assertEggAddressShape}. Returns false for a
+ * malformed address (including a non-string `address`) and for `"mainnet"`
+ * (not open). Programming errors propagate: an unknown `network` throws
+ * `BAD_NETWORK`.
  *
  * Only the SHAPE of a type-7 address (script hash, no stake part) is checked.
  * Any such address passes, so this is not an ownership check.
@@ -93,7 +109,7 @@ export function isEggAddressShape(address: string, network: EggNetwork): boolean
     assertEggAddressShape(address, network);
     return true;
   } catch (e) {
-    if (e instanceof EggAddressFormatError) return false;
+    if (e instanceof EggAddressFormatError && SHAPE_REJECTION_CODES.has(e.code)) return false;
     throw e;
   }
 }
@@ -111,12 +127,15 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   if (egg === null || typeof egg !== "object") {
     throw new EggAddressFormatError("INVALID_INPUT_TYPE", "egg must be an object");
   }
-  requireOpenNetwork(egg.network);
-  if (!Number.isSafeInteger(egg.index) || egg.index < 0) {
+  // Snapshot each field exactly once: a getter or Proxy must not be able to
+  // answer differently for the check and for the value that is returned.
+  const { bech32, index, network } = egg;
+  requireOpenNetwork(network);
+  if (!Number.isSafeInteger(index) || index < 0) {
     throw new EggAddressFormatError("BAD_INDEX", "index must be a non-negative integer");
   }
-  assertEggAddressShape(egg.bech32, egg.network);
-  const a = egg.bech32.toLowerCase();
+  assertEggAddressShape(bech32, network);
+  const a = bech32.toLowerCase();
   const short = `${a.slice(0, a.indexOf("1") + 6)}...${a.slice(-6)}`;
-  return { address: a, short, index: egg.index, network: egg.network };
+  return { address: a, short, index, network };
 }

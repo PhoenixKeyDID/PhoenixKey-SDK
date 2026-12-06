@@ -171,8 +171,8 @@ describe("egg address hardening", () => {
   it("isEggAddressShape swallows only EggAddressFormatError", () => {
     expect(isEggAddressShape("not an address", "testnet")).toBe(false);
     expect(isEggAddressShape(undefined as unknown as string, "testnet")).toBe(false);
-    // An unknown network is a caller bug but still an EggAddressFormatError.
-    expect(isEggAddressShape(CANON, "nope" as unknown as "testnet")).toBe(false);
+    // An unknown network is a caller bug: it must throw, not read as "bad address".
+    expect(codeOf(() => isEggAddressShape(CANON, "preprod" as unknown as "testnet"))).toBe("BAD_NETWORK");
     // A foreign error must propagate.
     const spy = jest.spyOn(String.prototype, "toLowerCase").mockImplementation(() => {
       throw new RangeError("boom");
@@ -182,6 +182,32 @@ describe("egg address hardening", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("displayEggAddress reads each field once: a shifting getter never yields mainnet", () => {
+    const MAIN = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtcyjy7wx";
+    let reads = 0;
+    const shifty = {
+      get bech32() {
+        return reads++ === 0 ? CANON : MAIN;
+      },
+      index: 0,
+      network: "testnet",
+    } as EggAddress;
+    const out = displayEggAddress(shifty);
+    expect(out.address).toBe(CANON);
+    expect(out.address.startsWith("addr1")).toBe(false);
+    expect(reads).toBe(1);
+  });
+
+  it("rejects an over-long string quickly, before decoding", () => {
+    const huge = "a".repeat(5_000_000);
+    const t0 = Date.now();
+    expect(codeOf(() => assertEggAddressShape(huge, "testnet"))).toBe("BAD_BECH32");
+    expect(isEggAddressShape(huge, "testnet")).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(200);
+    // The longest legal egg address (63 chars) still decodes.
+    expect(CANON.length).toBeLessThanOrEqual(63);
   });
 
   it("rejects upper-case credential hex", () => {

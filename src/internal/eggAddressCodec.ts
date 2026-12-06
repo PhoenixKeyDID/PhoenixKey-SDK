@@ -33,6 +33,11 @@ export class EggAddressFormatError extends Error {
 }
 
 const CREDENTIAL_BYTES = 28;
+// Exact length of a type-7 (script, no stake part) address string, from the
+// public CIP-19 vectors: "addr_test1w..." is 63 characters, "addr1w..." is 58.
+// Anything longer than the longer one cannot be an egg address on any network,
+// so it is rejected before the O(n) bech32 decode.
+const MAX_ADDRESS_LENGTH = 63;
 const ENTERPRISE_SCRIPT_TYPE = 0x7; // CIP-19 type 7: script payment credential, no stake part
 
 function hrpFor(network: EggNetwork): string {
@@ -56,7 +61,7 @@ export function requireString(v: unknown, what: string): string {
 function decodeAddress(s: string): { hrp: string; data: Uint8Array } {
   if (s.length === 0) throw new EggAddressFormatError("EMPTY", "address is empty");
   try {
-    return bech32Decode(s);
+    return bech32Decode(s, { maxLength: MAX_ADDRESS_LENGTH });
   } catch (e) {
     if (!(e instanceof Bech32Error)) throw e;
     const code: EggAddressErrorCode =
