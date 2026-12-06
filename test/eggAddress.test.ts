@@ -1,6 +1,10 @@
 import { Bech32Error, bech32Decode, bech32Encode } from "../src/internal/bech32";
 import { paymentKeyHashFromAddress } from "../src/wallet";
 import {
+  assertEggAddressShapeAnyNetwork,
+  encodeEnterpriseScriptAddressAnyNetwork,
+} from "../src/internal/eggAddressCodec";
+import {
   type EggAddress,
   EggAddressFormatError,
   assertEggAddressShape,
@@ -23,68 +27,79 @@ function codeOf(fn: () => unknown): string {
 }
 
 describe("egg address public interface", () => {
-  const main = encodeEnterpriseScriptAddress(CRED, "mainnet");
+  // Mainnet is closed: the byte-level mainnet address comes from the internal codec only.
+  const main = encodeEnterpriseScriptAddressAnyNetwork(CRED, "mainnet");
   const test = encodeEnterpriseScriptAddress(CRED, "testnet");
 
-  it("encodes with the right prefix per network", () => {
-    expect(main.startsWith("addr1")).toBe(true);
+  it("encodes the open network with the right prefix", () => {
     expect(test.startsWith("addr_test1")).toBe(true);
+    expect(main.startsWith("addr1")).toBe(true);
   });
 
-  it("round-trips the credential", () => {
-    expect(assertEggAddressShape(main, "mainnet")).toBe(CRED);
+  it("round-trips the credential on testnet", () => {
     expect(assertEggAddressShape(test, "testnet")).toBe(CRED);
   });
 
+  it("rejects mainnet in every public function with NETWORK_NOT_OPEN", () => {
+    expect(codeOf(() => encodeEnterpriseScriptAddress(CRED, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    expect(codeOf(() => assertEggAddressShape(main, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    expect(codeOf(() => assertEggAddressShape(test, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    expect(codeOf(() => displayEggAddress({ bech32: main, index: 0, network: "mainnet" }))).toBe("NETWORK_NOT_OPEN");
+    expect(isEggAddressShape(main, "mainnet")).toBe(false);
+    expect(isEggAddressShape(test, "mainnet")).toBe(false);
+    // A mainnet bech32 under the open network is still refused.
+    expect(isEggAddressShape(main, "testnet")).toBe(false);
+    expect(codeOf(() => assertEggAddressShape(main, "testnet"))).toBe("WRONG_HRP");
+  });
+
   it("displays valid addresses", () => {
-    const d = displayEggAddress({ bech32: main, index: 3, network: "mainnet" });
-    expect(d.address).toBe(main);
+    const d = displayEggAddress({ bech32: test, index: 3, network: "testnet" });
+    expect(d.address).toBe(test);
     expect(d.index).toBe(3);
     expect(d.short.length).toBeGreaterThan(0);
     expect(d.short).toContain("...");
     expect(displayEggAddress({ bech32: test, index: 0, network: "testnet" }).address).toBe(test);
-    expect(isEggAddressShape(main, "mainnet")).toBe(true);
+    expect(isEggAddressShape(test, "testnet")).toBe(true);
   });
 
   it("rejects empty", () => {
-    expect(codeOf(() => displayEggAddress({ bech32: "", index: 0, network: "mainnet" }))).toBe("EMPTY");
+    expect(codeOf(() => displayEggAddress({ bech32: "", index: 0, network: "testnet" }))).toBe("EMPTY");
   });
 
   it("rejects wrong prefix for the network", () => {
     expect(codeOf(() => displayEggAddress({ bech32: main, index: 0, network: "testnet" }))).toBe("WRONG_HRP");
-    expect(codeOf(() => displayEggAddress({ bech32: test, index: 0, network: "mainnet" }))).toBe("WRONG_HRP");
   });
 
   it("rejects a bad checksum", () => {
-    const last = main[main.length - 1];
-    const bad = main.slice(0, -1) + (last === "q" ? "p" : "q");
-    expect(codeOf(() => displayEggAddress({ bech32: bad, index: 0, network: "mainnet" }))).toBe("BAD_CHECKSUM");
-    expect(isEggAddressShape(bad, "mainnet")).toBe(false);
+    const last = test[test.length - 1];
+    const bad = test.slice(0, -1) + (last === "q" ? "p" : "q");
+    expect(codeOf(() => displayEggAddress({ bech32: bad, index: 0, network: "testnet" }))).toBe("BAD_CHECKSUM");
+    expect(isEggAddressShape(bad, "testnet")).toBe(false);
   });
 
   it("rejects mixed case", () => {
-    const mixed = main.slice(0, 6) + main.slice(6).toUpperCase();
-    expect(codeOf(() => assertEggAddressShape(mixed, "mainnet"))).toBe("MIXED_CASE");
+    const mixed = test.slice(0, 11) + test.slice(11).toUpperCase();
+    expect(codeOf(() => assertEggAddressShape(mixed, "testnet"))).toBe("MIXED_CASE");
   });
 
   it("rejects a wrong header type with a valid checksum", () => {
-    // Re-encode raw bytes with a key-credential enterprise header (0x61), not script (0x71).
-    const raw = decodeForTest(main);
-    raw[0] = 0x61;
-    const wrong = encodeRawForTest("addr", raw);
-    expect(codeOf(() => assertEggAddressShape(wrong, "mainnet"))).toBe("WRONG_HEADER");
+    // Re-encode raw bytes with a key-credential enterprise header (0x60), not script (0x70).
+    const raw = decodeForTest(test);
+    raw[0] = 0x60;
+    const wrong = encodeRawForTest("addr_test", raw);
+    expect(codeOf(() => assertEggAddressShape(wrong, "testnet"))).toBe("WRONG_HEADER");
   });
 
   it("rejects a wrong length with a valid checksum", () => {
-    const raw = decodeForTest(main).slice(0, 20);
-    const short = encodeRawForTest("addr", raw);
-    expect(codeOf(() => assertEggAddressShape(short, "mainnet"))).toBe("WRONG_LENGTH");
+    const raw = decodeForTest(test).slice(0, 20);
+    const short = encodeRawForTest("addr_test", raw);
+    expect(codeOf(() => assertEggAddressShape(short, "testnet"))).toBe("WRONG_LENGTH");
   });
 
   it("rejects bad index and bad credential", () => {
-    expect(codeOf(() => displayEggAddress({ bech32: main, index: -1, network: "mainnet" }))).toBe("BAD_INDEX");
-    expect(codeOf(() => displayEggAddress({ bech32: main, index: 1.5, network: "mainnet" }))).toBe("BAD_INDEX");
-    expect(codeOf(() => encodeEnterpriseScriptAddress("abcd", "mainnet"))).toBe("BAD_CREDENTIAL");
+    expect(codeOf(() => displayEggAddress({ bech32: test, index: -1, network: "testnet" }))).toBe("BAD_INDEX");
+    expect(codeOf(() => displayEggAddress({ bech32: test, index: 1.5, network: "testnet" }))).toBe("BAD_INDEX");
+    expect(codeOf(() => encodeEnterpriseScriptAddress("abcd", "testnet"))).toBe("BAD_CREDENTIAL");
   });
 });
 
@@ -111,61 +126,66 @@ function decodeForTest(s: string): Uint8Array {
   for (let k = 0; k + 8 <= bits.length; k += 8) out.push(parseInt(bits.slice(k, k + 8), 2));
   return Uint8Array.from(out);
 }
-function encodeRawForTest(hrp: string, raw: Uint8Array): string {
+function encodeRawForTest(hrp: string, raw: Uint8Array, padBits = 0): string {
   let bits = [...raw].map((b) => b.toString(2).padStart(8, "0")).join("");
   while (bits.length % 5) bits += "0";
   const five: number[] = [];
   for (let k = 0; k < bits.length; k += 5) five.push(parseInt(bits.slice(k, k + 5), 2));
+  five[five.length - 1] |= padBits;
   const m = pm([...expand(hrp), ...five, 0, 0, 0, 0, 0, 0]) ^ 1;
   for (let i = 0; i < 6; i++) five.push((m >>> (5 * (5 - i))) & 31);
   return hrp + "1" + five.map((v) => CS[v]).join("");
 }
 
 describe("egg address hardening", () => {
-  // CIP-19 type-7 vector and its non-canonical spelling (non-zero padding bits).
-  const CANON = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtcyjy7wx";
-  const NONCANON = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtl9tnw0r";
+  // Same bytes, canonical vs non-zero padding bits (29 bytes = 232 bits -> 3 padding bits).
+  const RAW = Uint8Array.from([0x70, ...Array.from({ length: 28 }, (_, i) => i + 1)]);
+  const CANON = encodeRawForTest("addr_test", RAW);
+  const NONCANON = encodeRawForTest("addr_test", RAW, 1);
 
-  it("accepts the canonical CIP-19 vector", () => {
-    expect(assertEggAddressShape(CANON, "mainnet")).toHaveLength(56);
+  it("accepts the canonical spelling", () => {
+    expect(assertEggAddressShape(CANON, "testnet")).toHaveLength(56);
   });
 
   it("rejects non-zero padding bits in both entry points", () => {
-    expect(codeOf(() => assertEggAddressShape(NONCANON, "mainnet"))).toBe("BAD_BECH32");
-    expect(isEggAddressShape(NONCANON, "mainnet")).toBe(false);
-    expect(() => paymentKeyHashFromAddress(NONCANON)).toThrow(/padding/);
+    expect(CANON).not.toBe(NONCANON);
+    expect(codeOf(() => assertEggAddressShape(NONCANON, "testnet"))).toBe("BAD_BECH32");
+    expect(isEggAddressShape(NONCANON, "testnet")).toBe(false);
     expect(() => bech32Decode(NONCANON)).toThrow(Bech32Error);
+    // The wallet decoder keeps its own padding check on a mainnet CIP-19 vector.
+    const mainNonCanon = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtl9tnw0r";
+    expect(() => paymentKeyHashFromAddress(mainNonCanon)).toThrow(/padding/);
   });
 
   it("rejects non-string input with INVALID_INPUT_TYPE", () => {
-    expect(codeOf(() => assertEggAddressShape(undefined as unknown as string, "mainnet"))).toBe("INVALID_INPUT_TYPE");
+    expect(codeOf(() => assertEggAddressShape(undefined as unknown as string, "testnet"))).toBe("INVALID_INPUT_TYPE");
     expect(codeOf(() => displayEggAddress(null as unknown as EggAddress))).toBe("INVALID_INPUT_TYPE");
     expect(
-      codeOf(() => displayEggAddress({ bech32: 5 as unknown as string, index: 0, network: "mainnet" })),
+      codeOf(() => displayEggAddress({ bech32: 5 as unknown as string, index: 0, network: "testnet" })),
     ).toBe("INVALID_INPUT_TYPE");
-    expect(codeOf(() => encodeEnterpriseScriptAddress(undefined as unknown as string, "mainnet"))).toBe(
+    expect(codeOf(() => encodeEnterpriseScriptAddress(undefined as unknown as string, "testnet"))).toBe(
       "INVALID_INPUT_TYPE",
     );
   });
 
   it("isEggAddressShape swallows only EggAddressFormatError", () => {
-    expect(isEggAddressShape("not an address", "mainnet")).toBe(false);
-    expect(isEggAddressShape(undefined as unknown as string, "mainnet")).toBe(false);
+    expect(isEggAddressShape("not an address", "testnet")).toBe(false);
+    expect(isEggAddressShape(undefined as unknown as string, "testnet")).toBe(false);
     // An unknown network is a caller bug but still an EggAddressFormatError.
-    expect(isEggAddressShape(CANON, "nope" as unknown as "mainnet")).toBe(false);
+    expect(isEggAddressShape(CANON, "nope" as unknown as "testnet")).toBe(false);
     // A foreign error must propagate.
     const spy = jest.spyOn(String.prototype, "toLowerCase").mockImplementation(() => {
       throw new RangeError("boom");
     });
     try {
-      expect(() => isEggAddressShape(CANON, "mainnet")).toThrow(RangeError);
+      expect(() => isEggAddressShape(CANON, "testnet")).toThrow(RangeError);
     } finally {
       spy.mockRestore();
     }
   });
 
   it("rejects upper-case credential hex", () => {
-    expect(codeOf(() => encodeEnterpriseScriptAddress(CRED.toUpperCase(), "mainnet"))).toBe("BAD_CREDENTIAL");
+    expect(codeOf(() => encodeEnterpriseScriptAddress(CRED.toUpperCase(), "testnet"))).toBe("BAD_CREDENTIAL");
   });
 
   it("bech32Encode rejects upper-case or out-of-range prefix characters", () => {
@@ -174,5 +194,29 @@ describe("egg address hardening", () => {
     expect(() => bech32Encode("ad dr", d)).toThrow(Bech32Error);
     expect(() => bech32Encode("", d)).toThrow(Bech32Error);
     expect(() => bech32Decode(bech32Encode("addr", d))).not.toThrow();
+  });
+});
+
+describe("CIP-19 type-7 public vectors", () => {
+  // Public CIP-19 test vectors (https://cips.cardano.org/cip/CIP-19): same script hash on both networks.
+  const SCRIPT_HASH = "c37b1b5dc0669f1d3c61a6fddb2e8fde96be87b881c60bce8e8d542f";
+  const PREPROD = "addr_test1wrphkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtcl6szpr";
+  const MAINNET = "addr1w8phkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtcyjy7wx";
+
+  it("preprod: public encode and shape match the vector", () => {
+    expect(encodeEnterpriseScriptAddress(SCRIPT_HASH, "testnet")).toBe(PREPROD);
+    expect(assertEggAddressShape(PREPROD, "testnet")).toBe(SCRIPT_HASH);
+    expect(isEggAddressShape(PREPROD, "testnet")).toBe(true);
+  });
+
+  it("mainnet: bytes match internally, public functions refuse", () => {
+    expect(encodeEnterpriseScriptAddressAnyNetwork(SCRIPT_HASH, "mainnet")).toBe(MAINNET);
+    expect(assertEggAddressShapeAnyNetwork(MAINNET, "mainnet")).toBe(SCRIPT_HASH);
+    expect(codeOf(() => encodeEnterpriseScriptAddress(SCRIPT_HASH, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    expect(codeOf(() => assertEggAddressShape(MAINNET, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    expect(codeOf(() => displayEggAddress({ bech32: MAINNET, index: 0, network: "mainnet" }))).toBe(
+      "NETWORK_NOT_OPEN",
+    );
+    expect(isEggAddressShape(MAINNET, "mainnet")).toBe(false);
   });
 });
