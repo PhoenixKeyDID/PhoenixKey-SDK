@@ -233,3 +233,12 @@ export { keyRoleFromClaim, keyRoleAtLeast } from "./types";
 
 // Fetcher (advanced — typically not needed)
 export { ERROR_CODE_MAP } from "./fetcher";
+
+export {
+  EggAddressFormatError,
+  encodeEnterpriseScriptAddress,
+  assertEggAddressShape,
+  isEggAddressShape,
+  displayEggAddress,
+} from "./eggAddress";
+export type { EggNetwork, EggAddress, EggAddressDisplay, EggAddressErrorCode } from "./eggAddress";

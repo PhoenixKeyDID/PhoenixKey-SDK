@@ -2,11 +2,15 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
-## Chưa phát hành
+## 0.10.0
 
 ### Sửa
 
 - `AuthModule.initSession(opts?: { origin?: string })`: gửi header `Origin` khi có `origin` (Node/server; trình duyệt tự gắn Origin nên tuỳ chọn không được gửi ở đó). `origin` phải là `https://host[:port]` không path, sai dạng thì ném lỗi trước khi đi mạng. **Vì sao.** Máy chủ (PhoenixKey-Database #835) chỉ cho phiên `init` không `Origin` được approve với `domain` = `app.phoenixkey.self`; domain khác nhận mã 1316 `SESSION_DOMAIN_MISMATCH`, trong khi `buildQrPayload` dùng `config.domain` làm `dom` ⟹ tích hợp máy chủ Node theo tài liệu cũ nhận 1316.
+
+### Đổi hành vi
+
+- `paymentKeyHashFromAddress` (`src/wallet.ts`) dùng bộ giải mã bech32 nội bộ chung (`src/internal/bech32.ts`) và nay từ chối địa chỉ có phần đệm không chuẩn (bit đệm khác 0 hoặc dư từ 5 bit trở lên) bằng lỗi (lớp `Bech32Error` nội bộ). Bộ giải mã cũng từ chối ký tự ngoài dải ASCII 33..126 (BIP-173): ký tự trông giống chữ cái như U+212A KELVIN SIGN, khi đổi chữ thường thành `k`, trước đây cho ra cùng địa chỉ. Trước đây cùng một địa chỉ có nhiều cách viết đều được nhận. Địa chỉ chuẩn không đổi kết quả.
 
 ### Gỡ (thay đổi phá vỡ tương thích)
 
@@ -14,6 +18,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Thêm
 
+- Added: giao diện công khai cho địa chỉ egg (`src/eggAddress.ts`): `encodeEnterpriseScriptAddress`, `assertEggAddressShape`, `isEggAddressShape`, `displayEggAddress`, lớp lỗi `EggAddressFormatError` (mã lỗi cố định `EggAddressErrorCode`) và kiểu `EggNetwork`, `EggAddress`, `EggAddressDisplay`. Chỉ mạng thử nghiệm (`"testnet"`, network id 0, dùng chung Preprod và Preview); `"mainnet"` ném `NETWORK_NOT_OPEN` (đóng cho tới khi băm script `egg_addr` được đóng băng). Hàm chỉ mã hoá thông tin xác thực đã có, kiểm HÌNH DẠNG địa chỉ CIP-19 loại 7 và dựng chuỗi hiển thị; không tự tính thông tin xác thực, không chứng minh địa chỉ thuộc về người gọi. `isEggAddressShape` chỉ trả `false` cho địa chỉ sai hình dạng; `network` lạ (`BAD_NETWORK`) là lỗi lập trình và được ném ra. Chuỗi dài hơn 63 ký tự bị từ chối trước khi giải mã. `displayEggAddress` chỉ nhận `index` trong 0..0x7FFFFFFF (dải chỉ số hardened). Thông tin xác thực là băm script `egg_addr` đã áp tham số `(root_policy, commit)`, do bên gọi tính; thư viện lõi chỉ trả `commit` và `egg_pkh`, và `egg_pkh` (băm khoá) không được dùng làm thông tin xác thực.
 - Added: `WakemeModule.buildActivation()` / `submitActivation()` (`POST /wakeme/activation/build`, `/wakeme/activation/submit`). Kiểu: `ActivationBuildRequest`, `ActivationBuildResponse`, `ActivationSubmitRequest`, `ActivationSubmitResponse`, `ActivationEligibilityTicket`, `ActivationBatchTx`, `ActivationOutRef`, `ActivationTxSummary`, `ActivationRingStatus`, `ActivationWitness`, `ActivationPresence`. Khoá trên dây là camelCase. `eligibilityTicket` tuỳ chọn.
 
 **Vì sao.** Mỗi người chỉ kích hoạt Wakeme một lần, trong lô tạo DID; máy chủ gỡ hai đường lẻ (trả 404). Lối duy nhất là `/wakeme/activation/*`. Đường `/wakeme/repin/*` và `/wakeme/vault/*` giữ nguyên.

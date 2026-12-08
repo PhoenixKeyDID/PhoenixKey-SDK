@@ -7,6 +7,7 @@
  */
 
 import { createFetcher, FetchOptions } from "./fetcher";
+import { bech32Decode } from "./internal/bech32";
 
 /**
  * Cardano slot 0 epoch milliseconds.
@@ -26,74 +27,9 @@ import { createFetcher, FetchOptions } from "./fetcher";
 export const PREPROD_SLOT_ORIGIN_MS = 1666656000000;
 export const MAINNET_SLOT_ORIGIN_MS = 1596059091000;
 
-const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
-const BECH32_GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
-
-/** BIP-173 polymod over the 5-bit values (HRP-expansion ∥ data ∥ checksum). */
-function bech32Polymod(values: number[]): number {
-  let chk = 1;
-  for (const v of values) {
-    const top = chk >>> 25;
-    chk = ((chk & 0x1ffffff) << 5) ^ v;
-    for (let i = 0; i < 5; i++) {
-      if ((top >>> i) & 1) chk ^= BECH32_GENERATOR[i];
-    }
-  }
-  return chk >>> 0;
-}
-
-/** Expand the human-readable part into 5-bit values per BIP-173. */
-function bech32HrpExpand(hrp: string): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < hrp.length; i++) out.push(hrp.charCodeAt(i) >>> 5);
-  out.push(0);
-  for (let i = 0; i < hrp.length; i++) out.push(hrp.charCodeAt(i) & 0x1f);
-  return out;
-}
-
-/**
- * Decode a bech32 string (BIP-173) to its raw data bytes (checksum dropped).
- *
- * Verifies the 6-symbol BIP-173 checksum (polymod == 1) so a single mistyped
- * character is rejected rather than silently decoded into a garbage key hash.
- * Rejects mixed-case input (BIP-173 forbids it).
- */
+/** Decode a bech32 address to its raw bytes (checksum verified); see internal/bech32.ts. */
 function bech32ToBytes(addr: string): Uint8Array {
-  const lower = addr.toLowerCase();
-  const upper = addr.toUpperCase();
-  if (addr !== lower && addr !== upper) {
-    throw new Error("Invalid bech32 address (mixed case)");
-  }
-  const s = lower;
-  const sep = s.lastIndexOf("1");
-  if (sep < 1) throw new Error("Invalid bech32 address (no separator)");
-  const hrp = s.slice(0, sep);
-  const values: number[] = [];
-  for (const ch of s.slice(sep + 1)) {
-    const v = BECH32_CHARSET.indexOf(ch);
-    if (v === -1) throw new Error(`Invalid bech32 char: ${ch}`);
-    values.push(v);
-  }
-  if (values.length < 6) throw new Error("bech32 data too short");
-
-  // Verify checksum before trusting any data symbols.
-  if (bech32Polymod([...bech32HrpExpand(hrp), ...values]) !== 1) {
-    throw new Error("Invalid bech32 address (bad checksum)");
-  }
-
-  const data5 = values.slice(0, values.length - 6); // drop 6-char checksum
-  let acc = 0;
-  let bits = 0;
-  const out: number[] = [];
-  for (const v of data5) {
-    acc = (acc << 5) | v;
-    bits += 5;
-    while (bits >= 8) {
-      bits -= 8;
-      out.push((acc >> bits) & 0xff);
-    }
-  }
-  return Uint8Array.from(out);
+  return bech32Decode(addr).data;
 }
 
 /**
