@@ -200,14 +200,69 @@ describe("egg address hardening", () => {
     expect(reads).toBe(1);
   });
 
-  it("rejects an over-long string quickly, before decoding", () => {
-    const huge = "a".repeat(5_000_000);
-    const t0 = Date.now();
-    expect(codeOf(() => assertEggAddressShape(huge, "testnet"))).toBe("BAD_BECH32");
+  it("rejects an over-long string by its length, before decoding", () => {
+    // Prefix + separator + charset symbols: without the length cap this would be
+    // decoded in full and fail on the checksum (BAD_CHECKSUM), not as "too long".
+    const huge = "addr_test1" + "q".repeat(5_000_000);
+    let err: unknown;
+    try {
+      assertEggAddressShape(huge, "testnet");
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(EggAddressFormatError);
+    expect((err as EggAddressFormatError).code).toBe("BAD_BECH32");
+    expect((err as EggAddressFormatError).message).toMatch(/too long/);
     expect(isEggAddressShape(huge, "testnet")).toBe(false);
-    expect(Date.now() - t0).toBeLessThan(200);
-    // The longest legal egg address (63 chars) still decodes.
-    expect(CANON.length).toBeLessThanOrEqual(63);
+    // One character over the cap is refused the same way; the longest legal egg address (63 chars) still decodes.
+    expect(CANON).toHaveLength(63);
+    expect(() => assertEggAddressShape(CANON + "q", "testnet")).toThrow(/too long/);
+  });
+
+  it("rejects non-ASCII look-alikes (U+212A KELVIN SIGN lower-cases to k)", () => {
+    const PREPROD = "addr_test1wrphkx6acpnf78fuvxn0mkew3l0fd058hzquvz7w36x4gtcl6szpr";
+    const spoof = PREPROD.toUpperCase().replace(/K/g, "\u212A");
+    expect(spoof).not.toBe(PREPROD.toUpperCase());
+    expect(spoof.toLowerCase()).toBe(PREPROD);
+    expect(codeOf(() => assertEggAddressShape(spoof, "testnet"))).toBe("BAD_BECH32");
+    expect(isEggAddressShape(spoof, "testnet")).toBe(false);
+    expect(codeOf(() => displayEggAddress({ bech32: spoof, index: 0, network: "testnet" }))).toBe("BAD_BECH32");
+    expect(() => bech32Decode(spoof)).toThrow(/out of range/);
+    // The plain upper-case spelling is still accepted.
+    expect(isEggAddressShape(PREPROD.toUpperCase(), "testnet")).toBe(true);
+  });
+
+  it("rejects ASCII outside 33..126 (space, DEL)", () => {
+    expect(() => bech32Decode(CANON.slice(0, 20) + " " + CANON.slice(21))).toThrow(/out of range/);
+    expect(() => bech32Decode(CANON.slice(0, 20) + "\u007f" + CANON.slice(21))).toThrow(/out of range/);
+  });
+
+  it("isEggAddressShape returns false (never throws) for every shape-rejection code", () => {
+    const cred20 = Uint8Array.from([0x70, ...Array.from({ length: 20 }, (_, i) => i + 1)]);
+    const keyHeader = Uint8Array.from([0x60, ...RAW.slice(1)]);
+    const lastFlipped = CANON.slice(0, -1) + (CANON.endsWith("q") ? "p" : "q");
+    const cases: Array<[string, unknown, "testnet" | "mainnet"]> = [
+      ["EMPTY", "", "testnet"],
+      ["MIXED_CASE", CANON.slice(0, 12) + CANON.slice(12).toUpperCase(), "testnet"],
+      ["BAD_BECH32", "addrtestwithoutseparator", "testnet"],
+      ["BAD_CHECKSUM", lastFlipped, "testnet"],
+      ["WRONG_HRP", encodeRawForTest("addr", RAW), "testnet"],
+      ["WRONG_HEADER", encodeRawForTest("addr_test", keyHeader), "testnet"],
+      ["WRONG_LENGTH", encodeRawForTest("addr_test", cred20), "testnet"],
+      ["INVALID_INPUT_TYPE", 12345, "testnet"],
+      ["NETWORK_NOT_OPEN", CANON, "mainnet"],
+    ];
+    for (const [code, input, net] of cases) {
+      expect([code, codeOf(() => assertEggAddressShape(input as string, net))]).toEqual([code, code]);
+      expect([code, isEggAddressShape(input as string, net)]).toEqual([code, false]);
+    }
+  });
+
+  it("displayEggAddress index stays in the hardened range 0..0x7FFFFFFF", () => {
+    expect(displayEggAddress({ bech32: CANON, index: 0x7fffffff, network: "testnet" }).index).toBe(0x7fffffff);
+    for (const index of [2 ** 31, 2 ** 32, Number.MAX_SAFE_INTEGER]) {
+      expect(codeOf(() => displayEggAddress({ bech32: CANON, index, network: "testnet" }))).toBe("BAD_INDEX");
+    }
   });
 
   it("rejects upper-case credential hex", () => {

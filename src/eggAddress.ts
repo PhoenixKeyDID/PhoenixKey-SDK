@@ -4,8 +4,16 @@
  * An egg address is a Cardano enterprise address (CIP-19) whose payment
  * credential is a script hash. This module only knows how to ENCODE a
  * credential that is already available, VALIDATE the shape of an address
- * string, and DISPLAY an address that the core library computed elsewhere.
- * It never computes the credential itself.
+ * string, and DISPLAY an address that was built elsewhere. It never computes
+ * the credential itself.
+ *
+ * Where the credential comes from: the core library returns only `commit`
+ * (32 bytes) and `egg_pkh` (28 bytes, a KEY hash). The credential is the
+ * script hash of `egg_addr` applied to `(root_policy, commit)`, i.e.
+ * `blake2b_224(0x03 || CBOR-wrapped applied script)` (Plutus V3); that step is done by the
+ * caller, not by this module and not by the core library. Do NOT pass
+ * `egg_pkh` as the credential: it gives a well-formed script address that no
+ * script controls, and every check here still accepts it.
  *
  * Release scope: the test network only (`"testnet"`, network id 0, shared by
  * Preprod and Preview; the address does not tell them apart). Mainnet is closed until the
@@ -28,11 +36,11 @@ import type { EggAddressErrorCode, EggNetwork } from "./internal/eggAddressCodec
 export { EggAddressFormatError };
 export type { EggAddressErrorCode, EggNetwork };
 
-/** Address computed by the core library and handed to the host app. */
+/** An egg address built by the caller (see the module note on the credential) and handed to the host app. */
 export interface EggAddress {
   /** bech32 string, `addr_test1...` on the open network. Mainnet is not open. */
   bech32: string;
-  /** Position of this egg among the owner's eggs (non-negative integer). */
+  /** Position of this egg among the owner's eggs: integer in 0..0x7FFFFFFF (hardened index range). */
   index: number;
   network: EggNetwork;
 }
@@ -45,6 +53,13 @@ export interface EggAddressDisplay {
   index: number;
   network: EggNetwork;
 }
+
+/**
+ * Largest egg index. Every egg index is a hardened derivation index, so
+ * 2^31 and above would alias another index; same bound as the core
+ * library's `EggIndex::MAX`.
+ */
+const MAX_EGG_INDEX = 0x7fffffff;
 
 /** Fail-closed gate: only the testnet is open for release. */
 function requireOpenNetwork(network: EggNetwork): void {
@@ -115,8 +130,8 @@ export function isEggAddressShape(address: string, network: EggNetwork): boolean
 }
 
 /**
- * Build the display object for an address that the core library already
- * computed. Throws EggAddressFormatError for any malformed input and for
+ * Build the display object for an address the caller already built (see the
+ * module note on the credential). Throws EggAddressFormatError for any malformed input and for
  * mainnet (`NETWORK_NOT_OPEN`); never returns an empty string.
  *
  * Only the SHAPE of a type-7 address (script hash, no stake part) is checked.
@@ -131,8 +146,8 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   // answer differently for the check and for the value that is returned.
   const { bech32, index, network } = egg;
   requireOpenNetwork(network);
-  if (!Number.isSafeInteger(index) || index < 0) {
-    throw new EggAddressFormatError("BAD_INDEX", "index must be a non-negative integer");
+  if (!Number.isSafeInteger(index) || index < 0 || index > MAX_EGG_INDEX) {
+    throw new EggAddressFormatError("BAD_INDEX", `index must be an integer in 0..${MAX_EGG_INDEX}`);
   }
   assertEggAddressShape(bech32, network);
   const a = bech32.toLowerCase();

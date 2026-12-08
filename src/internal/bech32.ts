@@ -60,13 +60,23 @@ function hrpExpand(hrp: string): number[] {
  * Verifies the checksum and rejects mixed-case input.
  */
 export function bech32Decode(addr: string, opts: Bech32Options = {}): { hrp: string; data: Uint8Array } {
+  // Length first: nothing below may walk an over-long string.
+  if (opts.maxLength !== undefined && addr.length > opts.maxLength) {
+    throw new Bech32Error("TOO_LONG", "Invalid bech32 address (too long)");
+  }
+  // BIP-173: every character is US-ASCII 33..126. Without this check a
+  // non-ASCII look-alike that case-folds into the charset (U+212A KELVIN SIGN
+  // lower-cases to "k") would decode, giving one address a second spelling.
+  for (let i = 0; i < addr.length; i++) {
+    const c = addr.charCodeAt(i);
+    if (c < 33 || c > 126) {
+      throw new Bech32Error("BAD_CHAR", "Invalid bech32 address (character out of range)");
+    }
+  }
   const lower = addr.toLowerCase();
   const upper = addr.toUpperCase();
   if (addr !== lower && addr !== upper) {
     throw new Bech32Error("MIXED_CASE", "Invalid bech32 address (mixed case)");
-  }
-  if (opts.maxLength !== undefined && addr.length > opts.maxLength) {
-    throw new Bech32Error("TOO_LONG", "Invalid bech32 address (too long)");
   }
   const s = lower;
   const sep = s.lastIndexOf("1");
