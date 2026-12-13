@@ -15,6 +15,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 ### Đổi hành vi (thay đổi phá vỡ tương thích)
 
 - `PhoenixKeyVerifier`: mặc định `acceptLegacyEnvelope` đổi từ `true` sang `false`. `verifyAuthProof` chỉ nhận khuôn `PHOENIXKEY_RP_AUTH:v1`; khuôn cũ `${challenge}:${domain}:${timestamp}` bị bác (`valid: false`). **Vì sao.** Khuôn cũ không đơn ánh (`{challenge:"a", domain:"b:c"}` và `{challenge:"a:b", domain:"c"}` ra cùng chuỗi byte), nên nhận nó mặc định là mở đường dùng lại chữ ký giữa các bên tin cậy. **Việc cần làm.** Bên nào còn người ký khuôn cũ phải đặt `acceptLegacyEnvelope: true` tường minh trong lúc chuyển, và đo `VerifyResult.envelope === "legacy"` để biết khi nào tắt.
+- SDK Python (`phoenixkey_sdk.PhoenixKeyVerifier`): cùng đổi, `accept_legacy_envelope` mặc định từ `True` sang `False`, để hai SDK không lệch nhau. Bên nào còn người ký khuôn cũ đặt `accept_legacy_envelope=True` tường minh trong lúc chuyển.
 
 ### Gỡ (thay đổi phá vỡ tương thích)
 

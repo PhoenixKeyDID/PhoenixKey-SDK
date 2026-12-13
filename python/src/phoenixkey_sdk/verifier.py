@@ -174,7 +174,12 @@ class PhoenixKeyVerifier:
         key the owner has since revoked, for the length of the TTL.
     ``accept_legacy_envelope``
         Also accept the legacy ``challenge:domain:timestamp`` form in
-        :meth:`verify_auth_proof`. Default True during migration.
+        :meth:`verify_auth_proof`. **Default False**: the legacy form is not
+        injective (``challenge="a", domain="b:c"`` and ``challenge="a:b",
+        domain="c"`` give the same bytes), so accepting it by default opens
+        signature replay across relying parties. Pass ``True`` explicitly, only
+        while migrating signers, and watch ``VerifyResult.envelope == "legacy"``
+        to know when to turn it off.
 
     Python-only knobs: ``fetch`` (inject an HTTP function
     ``(url, headers) -> HttpResponse``), ``timeout`` (seconds, default transport),
@@ -186,7 +191,7 @@ class PhoenixKeyVerifier:
         phoenixkey_api_url: str | None = None,
         *,
         cache_ttl_ms: int = DEFAULT_CACHE_TTL_MS,
-        accept_legacy_envelope: bool = True,
+        accept_legacy_envelope: bool = False,
         fetch: Fetch | None = None,
         timeout: float = 10.0,
         clock: Callable[[], float] = time.time,
