@@ -699,3 +699,25 @@ def test_resolve_with_lone_surrogate_in_public_key_hex_is_value_error_without_a_
     res = v.verify_intent(user_did="did:a", intent={"timestamp": 100}, signature="00", public_key_hex=chr(0xD800))
     assert res.valid is False and res.reason is not None and res.reason.startswith("resolve_failed:")
     assert calls == []
+
+
+def _legacy_case():
+    return next(c for c in _V["auth_proof"] if c["name"] == "legacy_valid_when_accepted")
+
+
+def test_default_rejects_legacy_envelope():
+    case = _legacy_case()
+    fetch, _ = replay_fetch(case["exchanges"])
+    v = PhoenixKeyVerifier(_V["meta"]["api_url"], fetch=fetch, clock=lambda: case["now"])
+    res = v.verify_auth_proof(**case["request"])
+    assert res.valid is False and res.envelope is None
+
+
+def test_explicit_true_accepts_legacy_envelope():
+    case = _legacy_case()
+    fetch, _ = replay_fetch(case["exchanges"])
+    v = PhoenixKeyVerifier(
+        _V["meta"]["api_url"], fetch=fetch, clock=lambda: case["now"], accept_legacy_envelope=True
+    )
+    res = v.verify_auth_proof(**case["request"])
+    assert res.valid is True and res.envelope == "legacy"

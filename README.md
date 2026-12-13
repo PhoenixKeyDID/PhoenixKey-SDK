@@ -199,6 +199,12 @@ if (r.valid) {
 }
 ```
 
+`verifyAuthProof` accepts only the `PHOENIXKEY_RP_AUTH:v1` signing envelope by default.
+The legacy `challenge:domain:timestamp` form is refused (`valid: false`) because it is not
+injective, so one signature can verify at two relying parties. If some signers have not moved
+yet, opt in explicitly with `new PhoenixKeyVerifier({ acceptLegacyEnvelope: true })` and log
+`r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`).
+
 ### Revoked keys are rejected (v0.4.0+)
 
 `GET /identity/{did}/pubkey` answers **200 for a revoked owner key too** — that is

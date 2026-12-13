@@ -8,9 +8,11 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 - `AuthModule.initSession(opts?: { origin?: string })`: gửi header `Origin` khi có `origin` (Node/server; trình duyệt tự gắn Origin nên tuỳ chọn không được gửi ở đó). `origin` phải là `https://host[:port]` không path, sai dạng thì ném lỗi trước khi đi mạng. **Vì sao.** Máy chủ (PhoenixKey-Database #835) chỉ cho phiên `init` không `Origin` được approve với `domain` = `app.phoenixkey.self`; domain khác nhận mã 1316 `SESSION_DOMAIN_MISMATCH`, trong khi `buildQrPayload` dùng `config.domain` làm `dom` ⟹ tích hợp máy chủ Node theo tài liệu cũ nhận 1316.
 
-### Đổi hành vi
+### Đổi hành vi (thay đổi phá vỡ tương thích)
 
 - `paymentKeyHashFromAddress` (`src/wallet.ts`) dùng bộ giải mã bech32 nội bộ chung (`src/internal/bech32.ts`) và nay từ chối địa chỉ có phần đệm không chuẩn (bit đệm khác 0 hoặc dư từ 5 bit trở lên) bằng lỗi (lớp `Bech32Error` nội bộ). Bộ giải mã cũng từ chối ký tự ngoài dải ASCII 33..126 (BIP-173): ký tự trông giống chữ cái như U+212A KELVIN SIGN, khi đổi chữ thường thành `k`, trước đây cho ra cùng địa chỉ. Trước đây cùng một địa chỉ có nhiều cách viết đều được nhận. Địa chỉ chuẩn không đổi kết quả.
+- `PhoenixKeyVerifier`: mặc định `acceptLegacyEnvelope` đổi từ `true` sang `false`. `verifyAuthProof` chỉ nhận khuôn `PHOENIXKEY_RP_AUTH:v1`; khuôn cũ `${challenge}:${domain}:${timestamp}` bị bác (`valid: false`). **Vì sao.** Khuôn cũ không đơn ánh (`{challenge:"a", domain:"b:c"}` và `{challenge:"a:b", domain:"c"}` ra cùng chuỗi byte), nên nhận nó mặc định là mở đường dùng lại chữ ký giữa các bên tin cậy. **Việc cần làm.** Bên nào còn người ký khuôn cũ phải đặt `acceptLegacyEnvelope: true` tường minh trong lúc chuyển, và đo `VerifyResult.envelope === "legacy"` để biết khi nào tắt.
+- SDK Python 0.2.0 (gói PyPI `phoenixkey-sdk`, trước là 0.1.0; `phoenixkey_sdk.PhoenixKeyVerifier`): cùng đổi, `accept_legacy_envelope` mặc định từ `True` sang `False`, để hai SDK không lệch nhau. Bên nào còn người ký khuôn cũ đặt `accept_legacy_envelope=True` tường minh trong lúc chuyển.
 
 ### Gỡ (thay đổi phá vỡ tương thích)
 

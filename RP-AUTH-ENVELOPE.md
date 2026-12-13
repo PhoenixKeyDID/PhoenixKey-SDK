@@ -160,15 +160,19 @@ sha256 = 0b9d639a74990928405af2fc433df40880582db83ca3ede0b4855f8574b808f1
 mọi phiên đăng nhập gãy tức thì. Nên chuyển theo ba nhịp, và **đừng bên nào tự
 đi trước**:
 
-1. **Bên kiểm nhận cả hai khuôn.** SDK làm sẵn: thử v1, trượt thì thử khuôn cũ.
+1. **Bên kiểm nhận cả hai khuôn — phải bật tường minh.** Từ SDK TypeScript 0.10.0 và
+   SDK Python 0.2.0, mặc định chỉ nhận v1: `acceptLegacyEnvelope: false` (TS),
+   `accept_legacy_envelope=False` (Python). Bên nào còn người ký khuôn cũ thì đặt
+   `acceptLegacyEnvelope: true` (Python: `accept_legacy_envelope=True`): khi đó SDK
+   thử v1, trượt thì thử khuôn cũ.
    `VerifyResult.envelope` trả về `"v1"` hoặc `"legacy"` — ghi lại giá trị đó thì
    đo được còn bao nhiêu phần trăm lưu lượng chưa chuyển, thay vì đoán.
 2. **Bên ký chuyển sang v1.** App PhoenixKey và mọi bên tự dựng chữ ký.
-3. **Tắt khuôn cũ** khi số đo ở nhịp 1 về không: `acceptLegacyEnvelope: false`.
+3. **Tắt khuôn cũ** khi số đo ở nhịp 1 về không: bỏ dòng `acceptLegacyEnvelope: true` (mặc định là `false`).
 
 ```ts
 const verifier = new PhoenixKeyVerifier({
-  acceptLegacyEnvelope: true,   // nhịp 1-2
+  acceptLegacyEnvelope: true,   // nhịp 1-2, bật TƯỜNG MINH (mặc định là false)
 });
 
 const r = await verifier.verifyAuthProof({ user_did, signature, challenge, domain, timestamp });

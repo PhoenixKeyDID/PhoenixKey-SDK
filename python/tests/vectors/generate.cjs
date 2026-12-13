@@ -494,10 +494,12 @@ async function buildAuthCases() {
   await add("v1_valid_legacy_disabled", { accept_legacy_envelope: false });
   await add("v1_unicode_fields", { fields: { domain: "日本語.test", challenge: "☕😀" } });
   await add("v1_empty_challenge", { fields: { challenge: "" } });
-  await add("legacy_valid_when_accepted", { form: "legacy" });
+  await add("legacy_rejected_by_default", { form: "legacy" });
+  await add("legacy_valid_when_accepted", { form: "legacy", accept_legacy_envelope: true });
   await add("legacy_rejected_when_disabled", { form: "legacy", accept_legacy_envelope: false });
   await add("legacy_colon_collision_replayed_at_other_rp", {
     form: "legacy",
+    accept_legacy_envelope: true,
     fields: { domain: "c", challenge: "a:b" },
     signedFields: { domain: "b:c", challenge: "a", timestamp: FIXED_NOW },
   });

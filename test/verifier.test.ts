@@ -2,6 +2,7 @@ import { p256 } from "@noble/curves/p256";
 import { sha256 } from "@noble/hashes/sha256";
 import { PhoenixKeyVerifier } from "../src/verifier";
 import { PhoenixKeyError } from "../src/types";
+import { encodeLegacyConcat, encodeRpAuthV1 } from "../src/envelope";
 
 const BASE = "https://api.example.test";
 const DID = "did:phoenix:aaaaaaaaaaaaa:" + "0".repeat(64);
@@ -21,11 +22,13 @@ function signedProof() {
   const challenge = "chal-1";
   const domain = "example.test";
   const timestamp = Math.floor(Date.now() / 1000);
-  const msg = `${challenge}:${domain}:${timestamp}`;
-  const sig = p256.sign(sha256(new TextEncoder().encode(msg)), priv);
+  const fields = { user_did: DID, challenge, domain, timestamp };
+  const sign = (msg: Uint8Array) => bytesToHex(p256.sign(sha256(msg), priv).toCompactRawBytes());
   return {
     pubHex,
-    req: { user_did: DID, signature: bytesToHex(sig.toCompactRawBytes()), challenge, domain, timestamp },
+    req: { ...fields, signature: sign(encodeRpAuthV1(fields)) },
+    /** Cùng trường, ký theo khuôn CŨ `challenge:domain:timestamp`. */
+    legacyReq: { ...fields, signature: sign(encodeLegacyConcat(fields)) },
   };
 }
 
@@ -37,6 +40,44 @@ function mockPubkeyResponse(result: Record<string, unknown>) {
       headers: { "Content-Type": "application/json" },
     })) as typeof fetch);
 }
+
+describe("PhoenixKeyVerifier — khuôn phong bì cũ (acceptLegacyEnvelope)", () => {
+  const ACTIVE = (pubHex: string) => ({ public_key_hex: pubHex, key_role: "owner", status: "active", revoked_at: null });
+
+  it("MẶC ĐỊNH bác chữ ký ký theo khuôn cũ", async () => {
+    const { pubHex, legacyReq } = signedProof();
+    mockPubkeyResponse(ACTIVE(pubHex));
+
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const r = await v.verifyAuthProof(legacyReq);
+    expect(r.valid).toBe(false);
+    expect(r.envelope).toBeUndefined();
+  });
+
+  it("acceptLegacyEnvelope: false tường minh cũng bác", async () => {
+    const { pubHex, legacyReq } = signedProof();
+    mockPubkeyResponse(ACTIVE(pubHex));
+
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, acceptLegacyEnvelope: false });
+    await expect(v.verifyAuthProof(legacyReq)).resolves.toMatchObject({ valid: false });
+  });
+
+  it("bật acceptLegacyEnvelope: true tường minh thì nhận, và báo envelope = legacy", async () => {
+    const { pubHex, legacyReq } = signedProof();
+    mockPubkeyResponse(ACTIVE(pubHex));
+
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, acceptLegacyEnvelope: true });
+    await expect(v.verifyAuthProof(legacyReq)).resolves.toMatchObject({ valid: true, envelope: "legacy" });
+  });
+
+  it("khuôn v1 được nhận ở mặc định và báo envelope = v1", async () => {
+    const { pubHex, req } = signedProof();
+    mockPubkeyResponse(ACTIVE(pubHex));
+
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    await expect(v.verifyAuthProof(req)).resolves.toMatchObject({ valid: true, envelope: "v1" });
+  });
+});
 
 describe("PhoenixKeyVerifier — trạng thái khoá", () => {
   it("chấp nhận chữ ký khi khoá còn active", async () => {

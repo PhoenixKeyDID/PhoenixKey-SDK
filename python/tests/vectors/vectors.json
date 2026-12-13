@@ -1347,8 +1347,31 @@
       }
     },
     {
+      "name": "legacy_rejected_by_default",
+      "now": 1760000000,
+      "request": {
+        "user_did": "did:phoenix:aaaaaaaaaaaaa:0000000000000000000000000000000000000000000000000000000000000000",
+        "domain": "example.test",
+        "challenge": "chal-123",
+        "timestamp": 1760000000,
+        "signature": "c3755bc3d8056ae6809fdb4747fbcf7a6a0e2766ee93c326944d717f00b4f8774821dd56294e1af5aaf458aef78674fef62a9a8efa5a1788f7584bf4e9be4bc6"
+      },
+      "exchanges": [
+        {
+          "url": "https://api.example.test/api/v1/identity/did%3Aphoenix%3Aaaaaaaaaaaaaa%3A0000000000000000000000000000000000000000000000000000000000000000/pubkey",
+          "status": 200,
+          "body": "{\"code\":1000,\"message\":\"ok\",\"result\":{\"public_key_hex\":\"0223e33007eb7ae678f4697fefa76734928aad45de081088f8c25c16bdb9f35ec0\",\"key_role\":\"owner\",\"key_id\":\"00000000-0000-4000-8000-23e33007eb7a\",\"status\":\"active\",\"created_at\":\"2026-01-01T00:00:00Z\",\"revoked_at\":null}}"
+        }
+      ],
+      "expected": {
+        "valid": false,
+        "reason": "signature_invalid"
+      }
+    },
+    {
       "name": "legacy_valid_when_accepted",
       "now": 1760000000,
+      "accept_legacy_envelope": true,
       "request": {
         "user_did": "did:phoenix:aaaaaaaaaaaaa:0000000000000000000000000000000000000000000000000000000000000000",
         "domain": "example.test",
@@ -1394,6 +1417,7 @@
     {
       "name": "legacy_colon_collision_replayed_at_other_rp",
       "now": 1760000000,
+      "accept_legacy_envelope": true,
       "request": {
         "user_did": "did:phoenix:aaaaaaaaaaaaa:0000000000000000000000000000000000000000000000000000000000000000",
         "domain": "c",

@@ -47,11 +47,12 @@ export type VerifierConfig = {
   cacheTtlMs?: number;
   /**
    * Accept the legacy `${challenge}:${domain}:${timestamp}` message form in
-   * addition to the `PHOENIXKEY_RP_AUTH:v1` envelope. Default: `true` during
-   * the migration window.
+   * addition to the `PHOENIXKEY_RP_AUTH:v1` envelope. Default: `false`.
    *
-   * The legacy form is not injective — see `verifyAuthProof`. Turn this off as
-   * soon as your callers have moved.
+   * The legacy form is not injective — see `verifyAuthProof` — so accepting it
+   * opens a cross-relying-party replay. Set `true` only explicitly, only while
+   * callers that still sign the old form are migrating, and measure
+   * `VerifyResult.envelope` so you can turn it off again.
    */
   acceptLegacyEnvelope?: boolean;
 };
@@ -116,7 +117,7 @@ export class PhoenixKeyVerifier {
   constructor(config: VerifierConfig = {}) {
     this.phoenixkeyApiUrl = (config.phoenixkeyApiUrl ?? "https://api.phoenixkey.me/api/v1").replace(/\/+$/, "");
     this.cacheTtl = config.cacheTtlMs ?? DEFAULT_CACHE_TTL;
-    this.acceptLegacyEnvelope = config.acceptLegacyEnvelope ?? true;
+    this.acceptLegacyEnvelope = config.acceptLegacyEnvelope ?? false;
   }
 
   /**
@@ -127,13 +128,13 @@ export class PhoenixKeyVerifier {
    * the signature against the pubkey resolved from `user_did`.
    * Also enforces ±60s timestamp skew.
    *
-   * During the migration window this also accepts the legacy
-   * `${challenge}:${domain}:${timestamp}` form. That form is NOT injective —
-   * `{challenge:"a", domain:"b:c"}` and `{challenge:"a:b", domain:"c"}` build
-   * the same bytes, so a signature obtained for one relying party verifies at
-   * another. Set `acceptLegacyEnvelope: false` to refuse it once your callers
-   * have moved. `VerifyResult.envelope` tells you which form matched, so you
-   * can measure the migration instead of guessing.
+   * The legacy `${challenge}:${domain}:${timestamp}` form is refused by default.
+   * That form is NOT injective — `{challenge:"a", domain:"b:c"}` and
+   * `{challenge:"a:b", domain:"c"}` build the same bytes, so a signature
+   * obtained for one relying party verifies at another. Pass
+   * `acceptLegacyEnvelope: true` explicitly to accept it while callers migrate;
+   * `VerifyResult.envelope` tells you which form matched, so you can measure the
+   * migration instead of guessing.
    */
   async verifyAuthProof(req: VerifyAuthProofRequest): Promise<VerifyResult> {
     const now = Math.floor(Date.now() / 1000);

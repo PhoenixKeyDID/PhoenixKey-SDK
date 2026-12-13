@@ -82,10 +82,12 @@ result = verifier.verify_auth_proof(
 ```
 
 The signed bytes follow the `PHOENIXKEY_RP_AUTH:v1` envelope (length-framed, domain
-separated, see `RP-AUTH-ENVELOPE.md` in the repository root). While you migrate, the
-legacy `challenge:domain:timestamp` form is also accepted (`result.envelope == "legacy"`);
-it is not injective, so turn it off as soon as callers have moved:
-`PhoenixKeyVerifier(accept_legacy_envelope=False)`.
+separated, see `RP-AUTH-ENVELOPE.md` in the repository root). By default (since 0.2.0)
+only this form is accepted. The legacy `challenge:domain:timestamp` form is not
+injective, so a signature made for one relying party can be replayed at another; it is
+rejected unless you opt in explicitly while signers migrate:
+`PhoenixKeyVerifier(accept_legacy_envelope=True)`. In that mode, record
+`result.envelope == "legacy"` to know when it is safe to switch the flag off again.
 
 **Limitation (same as the TypeScript SDK):** `verify_auth_proof` has no
 `public_key_hex` parameter. It checks the signature against the **newest owner key** of
