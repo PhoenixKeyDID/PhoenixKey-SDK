@@ -12,6 +12,10 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 - `paymentKeyHashFromAddress` (`src/wallet.ts`) dùng bộ giải mã bech32 nội bộ chung (`src/internal/bech32.ts`) và nay từ chối địa chỉ có phần đệm không chuẩn (bit đệm khác 0 hoặc dư từ 5 bit trở lên) bằng lỗi (lớp `Bech32Error` nội bộ). Bộ giải mã cũng từ chối ký tự ngoài dải ASCII 33..126 (BIP-173): ký tự trông giống chữ cái như U+212A KELVIN SIGN, khi đổi chữ thường thành `k`, trước đây cho ra cùng địa chỉ. Trước đây cùng một địa chỉ có nhiều cách viết đều được nhận. Địa chỉ chuẩn không đổi kết quả.
 
+### Đổi hành vi (thay đổi phá vỡ tương thích)
+
+- `PhoenixKeyVerifier`: mặc định `acceptLegacyEnvelope` đổi từ `true` sang `false`. `verifyAuthProof` chỉ nhận khuôn `PHOENIXKEY_RP_AUTH:v1`; khuôn cũ `${challenge}:${domain}:${timestamp}` bị bác (`valid: false`). **Vì sao.** Khuôn cũ không đơn ánh (`{challenge:"a", domain:"b:c"}` và `{challenge:"a:b", domain:"c"}` ra cùng chuỗi byte), nên nhận nó mặc định là mở đường dùng lại chữ ký giữa các bên tin cậy. **Việc cần làm.** Bên nào còn người ký khuôn cũ phải đặt `acceptLegacyEnvelope: true` tường minh trong lúc chuyển, và đo `VerifyResult.envelope === "legacy"` để biết khi nào tắt.
+
 ### Gỡ (thay đổi phá vỡ tương thích)
 
 - Gỡ `WakemeModule.buildGetLamp()` và `submitGetLamp()` (hai đường lẻ `build` và `submit` ngay dưới `/wakeme/`, không có đoạn `activation/`) cùng hai kiểu `WakemeBuildRequest`, `WakemeBuildResponse` khỏi `src/wakeme.ts` và khỏi export của gói. `WakemeSubmitResponse` giữ lại (còn dùng cho `repinSubmit`).
