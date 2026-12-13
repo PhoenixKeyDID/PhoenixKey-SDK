@@ -402,8 +402,14 @@ const claims = await new AppTokenVerifier().verify(appToken, MY_SERVICE_DID);
    dựng phía PhoenixKey, không phải thứ máy khách khai được — nếu máy khách
    khai được `aud` thì cổng đối chiếu `serviceEndpoint[]` ở máy chủ mất hết ý
    nghĩa. **Chưa được khai thì người dùng đăng nhập xong sẽ nằm lại ở
-   `/dashboard` của phoenixkey.me, và trang của bạn không nhận được gì** — im
-   lặng, không có thông báo lỗi nào. Liên hệ đội PhoenixKey để thêm origin.
+   `/dashboard` của phoenixkey.me, và trang của bạn không nhận được gì.**
+   phoenixkey.me hiện thông báo lỗi `errors.redirect_target_not_allowed` để
+   người dùng biết trang gọi chưa được phép nhận phiên, và ghi origin bị từ chối
+   vào console của trình duyệt. Phía trang của bạn thì không có tín hiệu nào:
+   không có lượt quay về `redirectUri`, không có mã lỗi. Người dùng kẹt ở
+   `/dashboard` sau khi bấm đăng nhập ⟹ kiểm điều kiện này trước. Origin được
+   thêm bằng cách sửa cấu hình lúc dựng phoenixkey.me rồi dựng lại; chưa có
+   đường tự đăng ký, nên vẫn phải liên hệ đội PhoenixKey.
 
 **Ba điều `src/sso.ts` giữ, và đừng gỡ:**
 
