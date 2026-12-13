@@ -37,4 +37,4 @@ __all__ = [
     "key_role_at_least",
     "key_role_from_claim",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
