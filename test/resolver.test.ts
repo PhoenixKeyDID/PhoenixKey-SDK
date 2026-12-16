@@ -50,7 +50,7 @@ const OK_DOC = {
   id: DID,
   controller: DID,
   verificationMethod: [
-    { id: `${DID}#key-1`, type: "Ed25519VerificationKey2020", controller: DID, publicKeyHex: "ab" },
+    { id: `${DID}#key-1`, type: "Ed25519VerificationKey2020", controller: DID, publicKeyMultibase: "z6MkExampleOnly" },
   ],
   authentication: [`${DID}#key-1`],
   assertionMethod: [`${DID}#key-1`],
@@ -74,6 +74,17 @@ describe("ResolverModule — tuyến đường + Accept", () => {
     mockRaw(200, envelope({ didDocument: OK_DOC }));
     await mod().resolveByHash(HASH);
     expect(calls[0]).toBe(`${BASE}/identifiers/hash/${HASH}`);
+  });
+
+  it("verificationMethod mang publicKeyMultibase (tên trên dây), không có publicKeyHex (#57)", async () => {
+    mockRaw(200, envelope({ didDocument: OK_DOC }));
+    const res = await mod().resolve(DID);
+    const vm = res.didDocument!.verificationMethod[0];
+    // Dòng dưới là khẳng định ở mức kiểu: chỉ biên dịch được khi kiểu có `publicKeyMultibase`
+    // (`npm run typecheck` biên dịch cả test/; ts-jest bỏ qua kiểu vì isolatedModules).
+    const key: string = vm.publicKeyMultibase;
+    expect(key).toBe("z6MkExampleOnly");
+    expect("publicKeyHex" in vm).toBe(false);
   });
 
   it("getJwks hits /.well-known/jwks.json", async () => {
