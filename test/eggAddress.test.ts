@@ -265,8 +265,142 @@ describe("egg address hardening", () => {
     }
   });
 
+  it("displayEggAddress: the mainnet gate runs before the index check (#53 point 1)", () => {
+    // With a valid index the shape check would also refuse mainnet, so only a bad index tells the two gates apart.
+    for (const index of [-1, 1.5, 2 ** 31]) {
+      expect(codeOf(() => displayEggAddress({ bech32: CANON, index, network: "mainnet" }))).toBe("NETWORK_NOT_OPEN");
+    }
+  });
+
+  it("displayEggAddress: an unknown network is BAD_NETWORK whatever the index is (#53 point 2)", () => {
+    const network = "preprod" as unknown as "testnet";
+    for (const index of [0, -1, 1.5, 2 ** 31]) {
+      expect(codeOf(() => displayEggAddress({ bech32: CANON, index, network }))).toBe("BAD_NETWORK");
+    }
+  });
+
+  it("displayEggAddress: index -0 is normalised to +0 (#53 point 5)", () => {
+    const out = displayEggAddress({ bech32: CANON, index: -0, network: "testnet" });
+    expect(Object.is(out.index, 0)).toBe(true);
+    expect(Object.is(out.index, -0)).toBe(false);
+  });
+
   it("rejects upper-case credential hex", () => {
     expect(codeOf(() => encodeEnterpriseScriptAddress(CRED.toUpperCase(), "testnet"))).toBe("BAD_CREDENTIAL");
+  });
+
+  describe("unknown network is BAD_NETWORK whatever else is wrong", () => {
+    const badCredentials: unknown[] = ["zz", "", CRED.toUpperCase(), 5, null, undefined, {}];
+    const unknownNetworks: unknown[] = ["preprod", "", "TESTNET", 0, null, undefined];
+
+    for (const net of unknownNetworks) {
+      for (const cred of badCredentials) {
+        it(`encode(${JSON.stringify(cred)}, ${String(net)}) is BAD_NETWORK`, () => {
+          expect(codeOf(() => encodeEnterpriseScriptAddressAnyNetwork(cred as string, net as never))).toBe("BAD_NETWORK");
+          expect(codeOf(() => encodeEnterpriseScriptAddress(cred as string, net as never))).toBe("BAD_NETWORK");
+        });
+      }
+    }
+
+    it("mainnet stays NETWORK_NOT_OPEN with a bad credential", () => {
+      expect(codeOf(() => encodeEnterpriseScriptAddress("zz", "mainnet"))).toBe("NETWORK_NOT_OPEN");
+      expect(codeOf(() => encodeEnterpriseScriptAddress(5 as never, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    });
+  });
+
+  describe("error messages built from caller values cannot throw and are bounded", () => {
+    const hostile: Array<[string, unknown]> = [
+      ["null-prototype object", Object.create(null)],
+      [
+        "throwing toString",
+        {
+          toString() {
+            throw new Error("boom");
+          },
+        },
+      ],
+      ["symbol", Symbol("s")],
+      ["100000-character string", "x".repeat(100_000)],
+    ];
+    const egg = (network: unknown): EggAddress =>
+      ({ bech32: encodeEnterpriseScriptAddress(CRED, "testnet"), index: 0, network }) as EggAddress;
+
+    for (const [name, net] of hostile) {
+      it(`${name} as network: every entry point yields EggAddressFormatError with a short message`, () => {
+        const calls: Array<() => unknown> = [
+          () => displayEggAddress(egg(net)),
+          () => encodeEnterpriseScriptAddress(CRED, net as never),
+          () => encodeEnterpriseScriptAddressAnyNetwork(CRED, net as never),
+          () => assertEggAddressShape("addr_test1x", net as never),
+          () => assertEggAddressShapeAnyNetwork("addr_test1x", net as never),
+          () => isEggAddressShape("addr_test1x", net as never),
+        ];
+        for (const call of calls) {
+          try {
+            call();
+            throw new Error("expected throw");
+          } catch (e) {
+            expect(e).toBeInstanceOf(EggAddressFormatError);
+            expect((e as EggAddressFormatError).code).toBe("BAD_NETWORK");
+            expect((e as Error).message.length).toBeLessThanOrEqual(100);
+          }
+        }
+      });
+    }
+  });
+
+  describe("a throwing getter or Proxy on the egg object is INVALID_INPUT_TYPE, never a raw error", () => {
+    const valid = (): EggAddress => ({ bech32: encodeEnterpriseScriptAddress(CRED, "testnet"), index: 0, network: "testnet" });
+    const cases: Array<[string, () => unknown]> = [
+      [
+        "Proxy whose get trap throws",
+        () =>
+          new Proxy(
+            {},
+            {
+              get() {
+                throw new TypeError("trap");
+              },
+            },
+          ),
+      ],
+      [
+        "getter on network throws",
+        () =>
+          Object.defineProperty({ ...valid() }, "network", {
+            get() {
+              throw new RangeError("getter");
+            },
+          }),
+      ],
+      [
+        "getter on bech32 throws",
+        () =>
+          Object.defineProperty({ ...valid() }, "bech32", {
+            get() {
+              throw new Error("getter");
+            },
+          }),
+      ],
+    ];
+    for (const [name, make] of cases) {
+      it(name, () => {
+        expect(codeOf(() => displayEggAddress(make() as EggAddress))).toBe("INVALID_INPUT_TYPE");
+      });
+    }
+  });
+
+  it("a long network label is cut on a code point boundary, so the message stays well-formed UTF-16", () => {
+    const net = `${"a".repeat(31)}\u{1F600}tail`;
+    let message = "";
+    try {
+      encodeEnterpriseScriptAddress(CRED, net as never);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("…");
+    expect(() => encodeURIComponent(message)).not.toThrow();
+    expect(message).toContain(`${"a".repeat(31)}\u{1F600}…`);
   });
 
   it("bech32Encode rejects upper-case or out-of-range prefix characters", () => {

@@ -40,10 +40,32 @@ const CREDENTIAL_BYTES = 28;
 const MAX_ADDRESS_LENGTH = 63;
 const ENTERPRISE_SCRIPT_TYPE = 0x7; // CIP-19 type 7: script payment credential, no stake part
 
-function hrpFor(network: EggNetwork): string {
+const MAX_LABEL_LENGTH = 32;
+
+/**
+ * Render a caller-supplied value for an error message. Never throws (a null
+ * prototype object, a throwing `toString` or a Symbol cannot escape as a
+ * raw error) and never exceeds MAX_LABEL_LENGTH code points plus one ellipsis.
+ */
+function safeLabel(v: unknown): string {
+  // Objects and functions are never stringified (their toString is caller code).
+  // String(v) of a string, number, boolean, bigint, symbol, null or undefined cannot throw.
+  const s = typeof v === "string" ? v : typeof v === "object" || typeof v === "function" ? `[${typeof v}]` : String(v);
+  if (s.length <= MAX_LABEL_LENGTH) return s;
+  // Cut on a code point boundary so a surrogate pair is never split (a lone
+  // surrogate makes encodeURIComponent(message) throw). 2·N UTF-16 units hold
+  // at least N code points; a pair split at that edge lies past index N.
+  return `${Array.from(s.slice(0, 2 * MAX_LABEL_LENGTH)).slice(0, MAX_LABEL_LENGTH).join("")}…`;
+}
+
+/**
+ * Prefix for a known network; throws BAD_NETWORK for anything else. Shared by
+ * the codec and the public wrappers so the set of known networks has one home.
+ */
+export function hrpFor(network: EggNetwork): string {
   if (network === "mainnet") return "addr";
   if (network === "testnet") return "addr_test";
-  throw new EggAddressFormatError("BAD_NETWORK", `unknown network: ${String(network)}`);
+  throw new EggAddressFormatError("BAD_NETWORK", `unknown network: ${safeLabel(network)}`);
 }
 
 function networkNibble(network: EggNetwork): number {
@@ -82,8 +104,9 @@ function hexToBytes(hexIn: unknown): Uint8Array {
 
 /** Encode for ANY known network, mainnet included. Internal only. */
 export function encodeEnterpriseScriptAddressAnyNetwork(credentialHex: string, network: EggNetwork): string {
-  const cred = hexToBytes(credentialHex);
+  // Network first: an unknown network is BAD_NETWORK whatever the credential is.
   const hrp = hrpFor(network);
+  const cred = hexToBytes(credentialHex);
   const raw = new Uint8Array(1 + CREDENTIAL_BYTES);
   raw[0] = (ENTERPRISE_SCRIPT_TYPE << 4) | networkNibble(network);
   raw.set(cred, 1);

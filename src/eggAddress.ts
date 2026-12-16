@@ -30,6 +30,7 @@ import {
   EggAddressFormatError,
   assertEggAddressShapeAnyNetwork,
   encodeEnterpriseScriptAddressAnyNetwork,
+  hrpFor,
 } from "./internal/eggAddressCodec";
 import type { EggAddressErrorCode, EggNetwork } from "./internal/eggAddressCodec";
 
@@ -144,13 +145,26 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   }
   // Snapshot each field exactly once: a getter or Proxy must not be able to
   // answer differently for the check and for the value that is returned.
-  const { bech32, index, network } = egg;
+  // The read itself runs caller code (getter, Proxy trap): a throw there is
+  // malformed input, not a raw error escaping the function.
+  let bech32: string;
+  let index: number;
+  let network: EggNetwork;
+  try {
+    ({ bech32, index, network } = egg);
+  } catch {
+    throw new EggAddressFormatError("INVALID_INPUT_TYPE", "egg fields could not be read");
+  }
+  // Network first, so the error code never depends on `index`: mainnet is
+  // NETWORK_NOT_OPEN, any other value that is not "testnet" is BAD_NETWORK.
   requireOpenNetwork(network);
+  hrpFor(network); // BAD_NETWORK for any value that is not a known network
   if (!Number.isSafeInteger(index) || index < 0 || index > MAX_EGG_INDEX) {
     throw new EggAddressFormatError("BAD_INDEX", `index must be an integer in 0..${MAX_EGG_INDEX}`);
   }
   assertEggAddressShape(bech32, network);
   const a = bech32.toLowerCase();
   const short = `${a.slice(0, a.indexOf("1") + 6)}...${a.slice(-6)}`;
-  return { address: a, short, index, network };
+  // `-0` passes the checks above (`-0 < 0` is false); return +0 so it is not echoed back.
+  return { address: a, short, index: index === 0 ? 0 : index, network };
 }
