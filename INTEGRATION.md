@@ -391,25 +391,103 @@ const claims = await new AppTokenVerifier().verify(appToken, MY_SERVICE_DID);
 > như vậy để người đọc chỗ gọi nhìn thấy phép kiểm đang tắt, thay vì phải đoán
 > từ một tham số vắng mặt.
 
-**Điều kiện tiên quyết, sai là trượt với `redirect_uri_mismatch` (400):**
+**Hai điều kiện tiên quyết. Mỗi điều sai theo một kiểu khác nhau, nên tìm dấu vết ở chỗ khác nhau.**
+
+phoenixkey.me kiểm điều 2 trước, rồi mới gọi bước đổi thẻ (nơi máy chủ kiểm
+điều 1). Sai cả hai thì người dùng chỉ thấy lỗi của điều 2; sửa xong điều 2,
+lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
 
 1. `redirectUri` phải khớp **nguyên chuỗi** một phần tử trong `serviceEndpoint[]`
    của DID Document thuộc ServiceDID của bạn. Máy chủ so chuỗi, không chuẩn
    hoá — thừa hay thiếu một dấu `/` cuối là trượt. Khai bằng
-   `POST /identity/{did}/services` (Bearer của chính DID đó).
+   `POST /identity/{did}/services` (Bearer của chính DID đó), và mục khai phải
+   mang `type: "SsoRedirect"`. Máy chủ chỉ đọc mục loại này cho bước đổi thẻ;
+   một mục loại khác (ví dụ `WebSessionOrigin`) trỏ tới đúng callback vẫn
+   không được tính.
+   **Sai điều này ⟹ máy chủ PhoenixKey từ chối bước đổi thẻ**, theo một trong
+   ba mã:
+   - `service_did_not_found` (404): máy chủ không tìm được endpoint nào cho
+     ServiceDID — DID không phân giải được hoặc đã bị vô hiệu (máy chủ giữ
+     endpoint trong bộ đệm có hạn, nên DID vừa bị vô hiệu có thể vẫn qua cho
+     tới khi dòng đệm hết hạn), DID chưa khai
+     mục nào, hoặc có khai nhưng không mục nào mang `type: "SsoRedirect"`.
+     Ca hay gặp nhất: ghi nhầm một DID cá nhân vào vế `=ServiceDID`. DID cá
+     nhân không khai được mục `SsoRedirect` — lượt khai bị từ chối với mã
+     `SERVICE_ENTRY_INVALID` — nên nó không có endpoint nào và rơi vào ca này.
+     Cách sửa là dùng đúng ServiceDID, không phải khai thêm mục.
+   - `redirect_uri_mismatch` (400): có mục `SsoRedirect`, nhưng không mục nào
+     khớp nguyên chuỗi với `redirectUri`.
+   - mã `1366` (403): DID trong `aud` không phải ServiceDID nhưng vẫn có mục
+     `SsoRedirect` — chỉ còn gặp với DID cá nhân khai mục đó từ trước khi máy
+     chủ chặn DID cá nhân khai `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
+     riêng cho mã này, nên hiện câu mặc định của HTTP 403: `en` "Session
+     expired. Please sign in again." / `vi` "Phiên đã hết hạn. Vui lòng đăng
+     nhập lại." (khoá `errors.unauthorized`). Câu đó bảo đăng nhập lại, nhưng
+     đăng nhập lại không cứu được — lỗi nằm ở `aud` phía ứng dụng.
+
+   Sau các cổng của phiên (giới hạn tần suất, phiên hợp lệ, phiên từ khoá cùng
+   máy), máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` →
+   `redirect_uri_mismatch`; dừng ở lỗi đầu tiên gặp. ServiceDID có endpoint ghim sẵn ở máy chủ (xem
+   dưới) thì bỏ qua cổng `1366`.
+
+   Trong luồng ở mục này, bước đổi thẻ do trang đăng nhập phoenixkey.me gọi,
+   không phải mã của bạn. Vì vậy người dùng dừng lại ở trang đăng nhập
+   phoenixkey.me với thông báo lỗi tương ứng, còn trang của bạn không nhận được
+   lượt quay về nào và không có `PhoenixKeyError` nào để bắt. `PhoenixKeyError`
+   mang các mã này chỉ xuất hiện khi chính bạn gọi `auth.exchange()`. Với mã
+   `1366`, SDK chưa có tên riêng: `err.code` là `http_403`, nhận ca này bằng
+   `err.rawCode === 1366`. Câu người
+   dùng thấy:
+   - `service_did_not_found`, `en`: "That app hasn't published a PhoenixKey identity yet, so there's nothing to hand your session to. Tell the app's team."
+   - `service_did_not_found`, `vi`: "Ứng dụng đó chưa công bố danh tính PhoenixKey, không có chỗ nào để bàn giao phiên. Hãy báo đội làm ứng dụng."
+   - `redirect_uri_mismatch`, `en`: "That app's callback address isn't listed in its PhoenixKey identity, so we stopped instead of handing over your session. Tell the app's team — signing in again won't fix it."
+   - `redirect_uri_mismatch`, `vi`: "Địa chỉ gọi lại của ứng dụng đó không có trong danh tính PhoenixKey của nó, nên chúng tôi dừng lại thay vì bàn giao phiên của bạn. Hãy báo đội làm ứng dụng — đăng nhập lại không cứu được."
+
+   Gặp một trong các câu trên mà DID Document của bạn khai đúng ⟹ nhờ đội
+   PhoenixKey kiểm hai chỗ. Một: vế DID trong mục cấu hình của origin bạn
+   (điều 2) — mục đó gắn ServiceDID nào thì bước đổi thẻ hỏi về đúng DID đó.
+   Hai: máy chủ có ghim sẵn endpoint cho ServiceDID của bạn trong cấu hình
+   không — dòng ghim không bị làm mới, nên mục bạn khai qua API sẽ không có
+   hiệu lực tới khi bỏ ghim.
 2. Origin của bạn phải nằm trong `NEXT_PUBLIC_ALLOWED_REDIRECT_ORIGINS` của bản
    dựng phoenixkey.me, theo văn phạm `origin=ServiceDID`. Đây là cấu hình lúc
    dựng phía PhoenixKey, không phải thứ máy khách khai được — nếu máy khách
    khai được `aud` thì cổng đối chiếu `serviceEndpoint[]` ở máy chủ mất hết ý
-   nghĩa. **Chưa được khai thì người dùng đăng nhập xong sẽ nằm lại ở
-   `/dashboard` của phoenixkey.me, và trang của bạn không nhận được gì.**
-   phoenixkey.me hiện thông báo lỗi `errors.redirect_target_not_allowed` để
-   người dùng biết trang gọi chưa được phép nhận phiên, và ghi origin bị từ chối
-   vào console của trình duyệt. Phía trang của bạn thì không có tín hiệu nào:
-   không có lượt quay về `redirectUri`, không có mã lỗi. Người dùng kẹt ở
-   `/dashboard` sau khi bấm đăng nhập ⟹ kiểm điều kiện này trước. Origin được
-   thêm bằng cách sửa cấu hình lúc dựng phoenixkey.me rồi dựng lại; chưa có
-   đường tự đăng ký, nên vẫn phải liên hệ đội PhoenixKey.
+   nghĩa. Phép so là so `origin` (scheme + host + port) của `redirectUri` với
+   từng mục cấu hình, không so cả đường dẫn. "Chưa được khai" nghĩa là một
+   trong hai: origin không khớp mục nào trong cấu hình, hoặc mục của bạn có
+   trong cấu hình nhưng bị bỏ vì sai văn phạm — thiếu vế `=ServiceDID` (văn
+   phạm cũ chỉ ghi origin), vế DID sai khuôn `did:phoenix:…`, hoặc vế origin
+   không đọc được thành URL. Khai `https://app.example.com` mà gọi từ cổng
+   `:8443` hay từ `http://app.example.com` vẫn rơi vào ca này.
+   **Sai điều này ⟹ KHÔNG có 400 và không có mã lỗi nào ở phía bạn.** Người
+   dùng đăng nhập xong sẽ nằm lại ở `/dashboard` của phoenixkey.me, và trang
+   của bạn không nhận được gì: không có lượt quay về `redirectUri`. Log máy chủ
+   PhoenixKey có các bước của phiên đăng nhập nhưng không có dòng nào của bước
+   đổi thẻ cho lượt này, vì bước đổi thẻ không hề
+   được gọi — trang đăng nhập từ chối trước khi đổi thẻ. phoenixkey.me hiện
+   thông báo lỗi khoá `errors.redirect_target_not_allowed` cho người dùng, và
+   ghi origin bị từ chối vào console của trình duyệt. Câu người dùng thấy:
+   - `en`: "The site you came from isn't approved to receive a PhoenixKey sign-in, so your session wasn't handed over. You are signed in to PhoenixKey — tell that site's team."
+   - `vi`: "Trang bạn vừa rời chưa được phép nhận phiên đăng nhập PhoenixKey, nên phiên của bạn không được bàn giao. Bạn đã đăng nhập vào PhoenixKey — hãy báo đội làm trang đó."
+
+   Origin được thêm bằng cách sửa cấu hình lúc dựng phoenixkey.me rồi dựng
+   lại; chưa có đường tự đăng ký, nên vẫn phải liên hệ đội PhoenixKey.
+
+Chẩn đoán nhanh: người dùng kẹt ở `/dashboard` sau khi bấm đăng nhập ⟹ kiểm
+điều 2. Người dùng kẹt ở trang đăng nhập phoenixkey.me với một câu của điều 1
+⟹ kiểm điều 1. Người dùng đăng nhập xong vẫn bị báo "phiên đã hết hạn" và
+đăng nhập lại cũng vậy ⟹ xem mã lỗi trong phản hồi của lời gọi đổi thẻ (tab Network của trình duyệt):
+`1366` là DID trong `aud` không phải ServiceDID; `5312` là phiên được lập bằng
+khoá liên kết cùng máy, loại khoá không được đổi thẻ cho ứng dụng khác — mã
+này cũng hiện cùng câu "phiên đã hết hạn".
+
+Các câu trích ở trên chép từ tệp ngôn ngữ của PhoenixKey-Frontend
+(`public/locales/{en,vi}/common.json`, khoá `errors.service_did_not_found`,
+`errors.redirect_uri_mismatch`, `errors.redirect_target_not_allowed`,
+`errors.unauthorized`) tại commit
+`dbc7fc6`; bản `ja`/`zh` có cùng khoá. Câu trên giao diện đổi thì đối chiếu lại
+ở đó.
 
 **Ba điều `src/sso.ts` giữ, và đừng gỡ:**
 
