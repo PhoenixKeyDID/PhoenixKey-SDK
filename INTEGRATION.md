@@ -411,17 +411,23 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
      endpoint trong bộ đệm có hạn, nên DID vừa bị vô hiệu có thể vẫn qua cho
      tới khi dòng đệm hết hạn), DID chưa khai
      mục nào, hoặc có khai nhưng không mục nào mang `type: "SsoRedirect"`.
+     Ca hay gặp nhất: ghi nhầm một DID cá nhân vào vế `=ServiceDID`. DID cá
+     nhân không khai được mục `SsoRedirect` — lượt khai bị từ chối với mã
+     `SERVICE_ENTRY_INVALID` — nên nó không có endpoint nào và rơi vào ca này.
+     Cách sửa là dùng đúng ServiceDID, không phải khai thêm mục.
    - `redirect_uri_mismatch` (400): có mục `SsoRedirect`, nhưng không mục nào
      khớp nguyên chuỗi với `redirectUri`.
-   - mã `1366` (403): DID trong `aud` không phải ServiceDID, ví dụ một DID cá
-     nhân có mục `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
+   - mã `1366` (403): DID trong `aud` không phải ServiceDID nhưng vẫn có mục
+     `SsoRedirect` — chỉ còn gặp với DID cá nhân khai mục đó từ trước khi máy
+     chủ chặn DID cá nhân khai `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
      riêng cho mã này, nên hiện câu mặc định của HTTP 403: `en` "Session
      expired. Please sign in again." / `vi` "Phiên đã hết hạn. Vui lòng đăng
      nhập lại." (khoá `errors.unauthorized`). Câu đó bảo đăng nhập lại, nhưng
      đăng nhập lại không cứu được — lỗi nằm ở `aud` phía ứng dụng.
 
-   Máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` → `redirect_uri_mismatch`;
-   dừng ở lỗi đầu tiên gặp. ServiceDID có endpoint ghim sẵn ở máy chủ (xem
+   Sau các cổng của phiên (giới hạn tần suất, phiên hợp lệ, phiên từ khoá cùng
+   máy), máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` →
+   `redirect_uri_mismatch`; dừng ở lỗi đầu tiên gặp. ServiceDID có endpoint ghim sẵn ở máy chủ (xem
    dưới) thì bỏ qua cổng `1366`.
 
    Trong luồng ở mục này, bước đổi thẻ do trang đăng nhập phoenixkey.me gọi,
@@ -471,8 +477,10 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
 Chẩn đoán nhanh: người dùng kẹt ở `/dashboard` sau khi bấm đăng nhập ⟹ kiểm
 điều 2. Người dùng kẹt ở trang đăng nhập phoenixkey.me với một câu của điều 1
 ⟹ kiểm điều 1. Người dùng đăng nhập xong vẫn bị báo "phiên đã hết hạn" và
-đăng nhập lại cũng vậy ⟹ kiểm mã `1366` (DID trong `aud` không phải
-ServiceDID).
+đăng nhập lại cũng vậy ⟹ xem mã lỗi trong phản hồi của lời gọi đổi thẻ (tab Network của trình duyệt):
+`1366` là DID trong `aud` không phải ServiceDID; `5312` là phiên được lập bằng
+khoá liên kết cùng máy, loại khoá không được đổi thẻ cho ứng dụng khác — mã
+này cũng hiện cùng câu "phiên đã hết hạn".
 
 Các câu trích ở trên chép từ tệp ngôn ngữ của PhoenixKey-Frontend
 (`public/locales/{en,vi}/common.json`, khoá `errors.service_did_not_found`,
