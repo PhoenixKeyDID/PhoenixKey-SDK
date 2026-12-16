@@ -289,6 +289,66 @@ describe("egg address hardening", () => {
     expect(codeOf(() => encodeEnterpriseScriptAddress(CRED.toUpperCase(), "testnet"))).toBe("BAD_CREDENTIAL");
   });
 
+  describe("unknown network is BAD_NETWORK whatever else is wrong", () => {
+    const badCredentials: unknown[] = ["zz", "", CRED.toUpperCase(), 5, null, undefined, {}];
+    const unknownNetworks: unknown[] = ["preprod", "", "TESTNET", 0, null, undefined];
+
+    for (const net of unknownNetworks) {
+      for (const cred of badCredentials) {
+        it(`encode(${JSON.stringify(cred)}, ${String(net)}) is BAD_NETWORK`, () => {
+          expect(codeOf(() => encodeEnterpriseScriptAddressAnyNetwork(cred as string, net as never))).toBe("BAD_NETWORK");
+          expect(codeOf(() => encodeEnterpriseScriptAddress(cred as string, net as never))).toBe("BAD_NETWORK");
+        });
+      }
+    }
+
+    it("mainnet stays NETWORK_NOT_OPEN with a bad credential", () => {
+      expect(codeOf(() => encodeEnterpriseScriptAddress("zz", "mainnet"))).toBe("NETWORK_NOT_OPEN");
+      expect(codeOf(() => encodeEnterpriseScriptAddress(5 as never, "mainnet"))).toBe("NETWORK_NOT_OPEN");
+    });
+  });
+
+  describe("error messages built from caller values cannot throw and are bounded", () => {
+    const hostile: Array<[string, unknown]> = [
+      ["null-prototype object", Object.create(null)],
+      [
+        "throwing toString",
+        {
+          toString() {
+            throw new Error("boom");
+          },
+        },
+      ],
+      ["symbol", Symbol("s")],
+      ["100000-character string", "x".repeat(100_000)],
+    ];
+    const egg = (network: unknown): EggAddress =>
+      ({ bech32: encodeEnterpriseScriptAddress(CRED, "testnet"), index: 0, network }) as EggAddress;
+
+    for (const [name, net] of hostile) {
+      it(`${name} as network: every entry point yields EggAddressFormatError with a short message`, () => {
+        const calls: Array<() => unknown> = [
+          () => displayEggAddress(egg(net)),
+          () => encodeEnterpriseScriptAddress(CRED, net as never),
+          () => encodeEnterpriseScriptAddressAnyNetwork(CRED, net as never),
+          () => assertEggAddressShape("addr_test1x", net as never),
+          () => assertEggAddressShapeAnyNetwork("addr_test1x", net as never),
+          () => isEggAddressShape("addr_test1x", net as never),
+        ];
+        for (const call of calls) {
+          try {
+            call();
+            throw new Error("expected throw");
+          } catch (e) {
+            expect(e).toBeInstanceOf(EggAddressFormatError);
+            expect((e as EggAddressFormatError).code).toBe("BAD_NETWORK");
+            expect((e as Error).message.length).toBeLessThanOrEqual(100);
+          }
+        }
+      });
+    }
+  });
+
   it("bech32Encode rejects upper-case or out-of-range prefix characters", () => {
     const d = new Uint8Array(4);
     expect(() => bech32Encode("ADDR", d)).toThrow(Bech32Error);

@@ -30,6 +30,7 @@ import {
   EggAddressFormatError,
   assertEggAddressShapeAnyNetwork,
   encodeEnterpriseScriptAddressAnyNetwork,
+  hrpFor,
 } from "./internal/eggAddressCodec";
 import type { EggAddressErrorCode, EggNetwork } from "./internal/eggAddressCodec";
 
@@ -148,9 +149,7 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   // Network first, so the error code never depends on `index`: mainnet is
   // NETWORK_NOT_OPEN, any other value that is not "testnet" is BAD_NETWORK.
   requireOpenNetwork(network);
-  if (network !== "testnet") {
-    throw new EggAddressFormatError("BAD_NETWORK", `unknown network: ${String(network)}`);
-  }
+  hrpFor(network); // BAD_NETWORK for any value that is not a known network
   if (!Number.isSafeInteger(index) || index < 0 || index > MAX_EGG_INDEX) {
     throw new EggAddressFormatError("BAD_INDEX", `index must be an integer in 0..${MAX_EGG_INDEX}`);
   }
