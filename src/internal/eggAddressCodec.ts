@@ -45,13 +45,17 @@ const MAX_LABEL_LENGTH = 32;
 /**
  * Render a caller-supplied value for an error message. Never throws (a null
  * prototype object, a throwing `toString` or a Symbol cannot escape as a
- * raw error) and never exceeds MAX_LABEL_LENGTH characters plus one ellipsis.
+ * raw error) and never exceeds MAX_LABEL_LENGTH code points plus one ellipsis.
  */
 function safeLabel(v: unknown): string {
   // Objects and functions are never stringified (their toString is caller code).
   // String(v) of a string, number, boolean, bigint, symbol, null or undefined cannot throw.
   const s = typeof v === "string" ? v : typeof v === "object" || typeof v === "function" ? `[${typeof v}]` : String(v);
-  return s.length > MAX_LABEL_LENGTH ? `${s.slice(0, MAX_LABEL_LENGTH)}…` : s;
+  if (s.length <= MAX_LABEL_LENGTH) return s;
+  // Cut on a code point boundary so a surrogate pair is never split (a lone
+  // surrogate makes encodeURIComponent(message) throw). 2·N UTF-16 units hold
+  // at least N code points; a pair split at that edge lies past index N.
+  return `${Array.from(s.slice(0, 2 * MAX_LABEL_LENGTH)).slice(0, MAX_LABEL_LENGTH).join("")}…`;
 }
 
 /**

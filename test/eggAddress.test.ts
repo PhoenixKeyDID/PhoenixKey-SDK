@@ -349,6 +349,60 @@ describe("egg address hardening", () => {
     }
   });
 
+  describe("a throwing getter or Proxy on the egg object is INVALID_INPUT_TYPE, never a raw error", () => {
+    const valid = (): EggAddress => ({ bech32: encodeEnterpriseScriptAddress(CRED, "testnet"), index: 0, network: "testnet" });
+    const cases: Array<[string, () => unknown]> = [
+      [
+        "Proxy whose get trap throws",
+        () =>
+          new Proxy(
+            {},
+            {
+              get() {
+                throw new TypeError("trap");
+              },
+            },
+          ),
+      ],
+      [
+        "getter on network throws",
+        () =>
+          Object.defineProperty({ ...valid() }, "network", {
+            get() {
+              throw new RangeError("getter");
+            },
+          }),
+      ],
+      [
+        "getter on bech32 throws",
+        () =>
+          Object.defineProperty({ ...valid() }, "bech32", {
+            get() {
+              throw new Error("getter");
+            },
+          }),
+      ],
+    ];
+    for (const [name, make] of cases) {
+      it(name, () => {
+        expect(codeOf(() => displayEggAddress(make() as EggAddress))).toBe("INVALID_INPUT_TYPE");
+      });
+    }
+  });
+
+  it("a long network label is cut on a code point boundary, so the message stays well-formed UTF-16", () => {
+    const net = `${"a".repeat(31)}\u{1F600}tail`;
+    let message = "";
+    try {
+      encodeEnterpriseScriptAddress(CRED, net as never);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("…");
+    expect(() => encodeURIComponent(message)).not.toThrow();
+    expect(message).toContain(`${"a".repeat(31)}\u{1F600}…`);
+  });
+
   it("bech32Encode rejects upper-case or out-of-range prefix characters", () => {
     const d = new Uint8Array(4);
     expect(() => bech32Encode("ADDR", d)).toThrow(Bech32Error);

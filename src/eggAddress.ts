@@ -145,7 +145,16 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   }
   // Snapshot each field exactly once: a getter or Proxy must not be able to
   // answer differently for the check and for the value that is returned.
-  const { bech32, index, network } = egg;
+  // The read itself runs caller code (getter, Proxy trap): a throw there is
+  // malformed input, not a raw error escaping the function.
+  let bech32: string;
+  let index: number;
+  let network: EggNetwork;
+  try {
+    ({ bech32, index, network } = egg);
+  } catch {
+    throw new EggAddressFormatError("INVALID_INPUT_TYPE", "egg fields could not be read");
+  }
   // Network first, so the error code never depends on `index`: mainnet is
   // NETWORK_NOT_OPEN, any other value that is not "testnet" is BAD_NETWORK.
   requireOpenNetwork(network);
