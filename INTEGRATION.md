@@ -397,8 +397,15 @@ const claims = await new AppTokenVerifier().verify(appToken, MY_SERVICE_DID);
    của DID Document thuộc ServiceDID của bạn. Máy chủ so chuỗi, không chuẩn
    hoá — thừa hay thiếu một dấu `/` cuối là trượt. Khai bằng
    `POST /identity/{did}/services` (Bearer của chính DID đó).
-   **Sai điều này ⟹ máy chủ trả `redirect_uri_mismatch` (400)**; lỗi hiện ở
-   phía bạn dưới dạng `PhoenixKeyError` mang mã đó.
+   **Sai điều này ⟹ máy chủ PhoenixKey trả `redirect_uri_mismatch` (400) cho
+   bước đổi thẻ.** Trong luồng ở mục này, bước đổi thẻ do trang đăng nhập
+   phoenixkey.me gọi, không phải mã của bạn. Vì vậy người dùng dừng lại ở trang
+   đăng nhập phoenixkey.me với thông báo lỗi khoá `errors.redirect_uri_mismatch`,
+   còn trang của bạn không nhận được lượt quay về nào và không có
+   `PhoenixKeyError` nào để bắt. `PhoenixKeyError` mang mã này chỉ xuất hiện khi
+   chính bạn gọi `auth.exchange()`. Câu người dùng thấy:
+   - `en`: "That app's callback address isn't listed in its PhoenixKey identity, so we stopped instead of handing over your session. Tell the app's team — signing in again won't fix it."
+   - `vi`: "Địa chỉ gọi lại của ứng dụng đó không có trong danh tính PhoenixKey của nó, nên chúng tôi dừng lại thay vì bàn giao phiên của bạn. Hãy báo đội làm ứng dụng — đăng nhập lại không cứu được."
 2. Origin của bạn phải nằm trong `NEXT_PUBLIC_ALLOWED_REDIRECT_ORIGINS` của bản
    dựng phoenixkey.me, theo văn phạm `origin=ServiceDID`. Đây là cấu hình lúc
    dựng phía PhoenixKey, không phải thứ máy khách khai được — nếu máy khách
@@ -406,20 +413,28 @@ const claims = await new AppTokenVerifier().verify(appToken, MY_SERVICE_DID);
    nghĩa. Phép so là so `origin` (scheme + host + port) của `redirectUri` với
    từng mục cấu hình, không so cả đường dẫn. "Chưa được khai" nghĩa là một
    trong hai: origin (scheme + host + port) không khớp mục nào trong cấu hình,
-   hoặc mục của bạn có trong cấu hình nhưng bị bỏ vì vế DID sai khuôn
-   `did:phoenix:…`. Khai `https://app.example.com` mà gọi từ cổng `:8443` hay
+   hoặc mục của bạn có trong cấu hình nhưng bị bỏ vì sai văn phạm — thiếu vế
+   `=ServiceDID` (văn phạm cũ chỉ ghi origin), vế DID sai khuôn
+   `did:phoenix:…`, hoặc vế origin không đọc được thành URL. Khai `https://app.example.com` mà gọi từ cổng `:8443` hay
    từ `http://app.example.com` vẫn rơi vào ca này.
    **Sai điều này ⟹ KHÔNG có 400 và không có mã lỗi nào ở phía bạn.** Người
    dùng đăng nhập xong sẽ nằm lại ở `/dashboard` của phoenixkey.me, và trang
-   của bạn không nhận được gì: không có lượt quay về `redirectUri`, không có
-   400 nào để tìm trong log máy chủ. phoenixkey.me hiện thông báo lỗi khoá
+   của bạn không nhận được gì: không có lượt quay về `redirectUri`, và log máy
+   chủ PhoenixKey cũng không có 400 nào cho lượt này (bước đổi thẻ đã thành
+   công; chính trang đăng nhập từ chối bàn giao). phoenixkey.me hiện thông báo lỗi khoá
    `errors.redirect_target_not_allowed` cho người dùng, và ghi origin bị từ chối
    vào console của trình duyệt. Câu người dùng thấy:
    - `en`: "The site you came from isn't approved to receive a PhoenixKey sign-in, so your session wasn't handed over. You are signed in to PhoenixKey — tell that site's team."
    - `vi`: "Trang bạn vừa rời chưa được phép nhận phiên đăng nhập PhoenixKey, nên phiên của bạn không được bàn giao. Bạn đã đăng nhập vào PhoenixKey — hãy báo đội làm trang đó."
 
    Người dùng kẹt ở `/dashboard` sau khi bấm đăng nhập, hoặc chép lại một trong
-   hai câu trên cho bạn ⟹ kiểm điều kiện này trước. Origin được thêm bằng cách
+   hai câu trên cho bạn ⟹ kiểm điều kiện này trước. Người dùng kẹt ở trang đăng
+   nhập phoenixkey.me với câu của điều 1 ⟹ kiểm điều 1.
+
+   Các câu trích ở hai điều trên chép từ tệp ngôn ngữ của PhoenixKey-Frontend
+   (`public/locales/{en,vi}/common.json`, khoá `errors.redirect_uri_mismatch` và
+   `errors.redirect_target_not_allowed`) tại commit `dbc7fc6`; bản `ja`/`zh` có
+   cùng khoá. Câu trên giao diện đổi thì đối chiếu lại ở đó. Origin được thêm bằng cách
    sửa cấu hình lúc dựng phoenixkey.me rồi dựng lại; chưa có đường tự đăng ký,
    nên vẫn phải liên hệ đội PhoenixKey.
 
