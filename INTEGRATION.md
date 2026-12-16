@@ -392,6 +392,7 @@ const claims = await new AppTokenVerifier().verify(appToken, MY_SERVICE_DID);
 > từ một tham số vắng mặt.
 
 **Hai điều kiện tiên quyết. Mỗi điều sai theo một kiểu khác nhau, nên tìm dấu vết ở chỗ khác nhau.**
+
 phoenixkey.me kiểm điều 2 trước, rồi mới gọi bước đổi thẻ (nơi máy chủ kiểm
 điều 1). Sai cả hai thì người dùng chỉ thấy lỗi của điều 2; sửa xong điều 2,
 lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
@@ -406,20 +407,30 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    **Sai điều này ⟹ máy chủ PhoenixKey từ chối bước đổi thẻ**, theo một trong
    ba mã:
    - `service_did_not_found` (404): máy chủ không tìm được endpoint nào cho
-     ServiceDID — DID không phân giải được hoặc đã bị vô hiệu, DID chưa khai
+     ServiceDID — DID không phân giải được hoặc đã bị vô hiệu (máy chủ giữ
+     endpoint trong bộ đệm có hạn, nên DID vừa bị vô hiệu có thể vẫn qua cho
+     tới khi dòng đệm hết hạn), DID chưa khai
      mục nào, hoặc có khai nhưng không mục nào mang `type: "SsoRedirect"`.
    - `redirect_uri_mismatch` (400): có mục `SsoRedirect`, nhưng không mục nào
      khớp nguyên chuỗi với `redirectUri`.
    - mã `1366` (403): DID trong `aud` không phải ServiceDID, ví dụ một DID cá
      nhân có mục `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
-     riêng cho mã này, nên người dùng chỉ thấy câu chung về đăng nhập không
-     được phép; đừng đọc câu đó là lỗi phiên của người dùng.
+     riêng cho mã này, nên hiện câu mặc định của HTTP 403: `en` "Session
+     expired. Please sign in again." / `vi` "Phiên đã hết hạn. Vui lòng đăng
+     nhập lại." (khoá `errors.unauthorized`). Câu đó bảo đăng nhập lại, nhưng
+     đăng nhập lại không cứu được — lỗi nằm ở `aud` phía ứng dụng.
+
+   Máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` → `redirect_uri_mismatch`;
+   dừng ở lỗi đầu tiên gặp. ServiceDID có endpoint ghim sẵn ở máy chủ (xem
+   dưới) thì bỏ qua cổng `1366`.
 
    Trong luồng ở mục này, bước đổi thẻ do trang đăng nhập phoenixkey.me gọi,
    không phải mã của bạn. Vì vậy người dùng dừng lại ở trang đăng nhập
    phoenixkey.me với thông báo lỗi tương ứng, còn trang của bạn không nhận được
    lượt quay về nào và không có `PhoenixKeyError` nào để bắt. `PhoenixKeyError`
-   mang hai mã này chỉ xuất hiện khi chính bạn gọi `auth.exchange()`. Câu người
+   mang các mã này chỉ xuất hiện khi chính bạn gọi `auth.exchange()`. Với mã
+   `1366`, SDK chưa có tên riêng: `err.code` là `http_403`, nhận ca này bằng
+   `err.rawCode === 1366`. Câu người
    dùng thấy:
    - `service_did_not_found`, `en`: "That app hasn't published a PhoenixKey identity yet, so there's nothing to hand your session to. Tell the app's team."
    - `service_did_not_found`, `vi`: "Ứng dụng đó chưa công bố danh tính PhoenixKey, không có chỗ nào để bàn giao phiên. Hãy báo đội làm ứng dụng."
@@ -459,11 +470,14 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
 
 Chẩn đoán nhanh: người dùng kẹt ở `/dashboard` sau khi bấm đăng nhập ⟹ kiểm
 điều 2. Người dùng kẹt ở trang đăng nhập phoenixkey.me với một câu của điều 1
-⟹ kiểm điều 1.
+⟹ kiểm điều 1. Người dùng đăng nhập xong vẫn bị báo "phiên đã hết hạn" và
+đăng nhập lại cũng vậy ⟹ kiểm mã `1366` (DID trong `aud` không phải
+ServiceDID).
 
 Các câu trích ở trên chép từ tệp ngôn ngữ của PhoenixKey-Frontend
 (`public/locales/{en,vi}/common.json`, khoá `errors.service_did_not_found`,
-`errors.redirect_uri_mismatch`, `errors.redirect_target_not_allowed`) tại commit
+`errors.redirect_uri_mismatch`, `errors.redirect_target_not_allowed`,
+`errors.unauthorized`) tại commit
 `dbc7fc6`; bản `ja`/`zh` có cùng khoá. Câu trên giao diện đổi thì đối chiếu lại
 ở đó.
 
