@@ -145,12 +145,18 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   // Snapshot each field exactly once: a getter or Proxy must not be able to
   // answer differently for the check and for the value that is returned.
   const { bech32, index, network } = egg;
+  // Network first, so the error code never depends on `index`: mainnet is
+  // NETWORK_NOT_OPEN, any other value that is not "testnet" is BAD_NETWORK.
   requireOpenNetwork(network);
+  if (network !== "testnet") {
+    throw new EggAddressFormatError("BAD_NETWORK", `unknown network: ${String(network)}`);
+  }
   if (!Number.isSafeInteger(index) || index < 0 || index > MAX_EGG_INDEX) {
     throw new EggAddressFormatError("BAD_INDEX", `index must be an integer in 0..${MAX_EGG_INDEX}`);
   }
   assertEggAddressShape(bech32, network);
   const a = bech32.toLowerCase();
   const short = `${a.slice(0, a.indexOf("1") + 6)}...${a.slice(-6)}`;
-  return { address: a, short, index, network };
+  // `-0` passes the checks above (`-0 < 0` is false); return +0 so it is not echoed back.
+  return { address: a, short, index: index === 0 ? 0 : index, network };
 }

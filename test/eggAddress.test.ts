@@ -265,6 +265,26 @@ describe("egg address hardening", () => {
     }
   });
 
+  it("displayEggAddress: the mainnet gate runs before the index check (#53 point 1)", () => {
+    // With a valid index the shape check would also refuse mainnet, so only a bad index tells the two gates apart.
+    for (const index of [-1, 1.5, 2 ** 31]) {
+      expect(codeOf(() => displayEggAddress({ bech32: CANON, index, network: "mainnet" }))).toBe("NETWORK_NOT_OPEN");
+    }
+  });
+
+  it("displayEggAddress: an unknown network is BAD_NETWORK whatever the index is (#53 point 2)", () => {
+    const network = "preprod" as unknown as "testnet";
+    for (const index of [0, -1, 1.5, 2 ** 31]) {
+      expect(codeOf(() => displayEggAddress({ bech32: CANON, index, network }))).toBe("BAD_NETWORK");
+    }
+  });
+
+  it("displayEggAddress: index -0 is normalised to +0 (#53 point 5)", () => {
+    const out = displayEggAddress({ bech32: CANON, index: -0, network: "testnet" });
+    expect(Object.is(out.index, 0)).toBe(true);
+    expect(Object.is(out.index, -0)).toBe(false);
+  });
+
   it("rejects upper-case credential hex", () => {
     expect(codeOf(() => encodeEnterpriseScriptAddress(CRED.toUpperCase(), "testnet"))).toBe("BAD_CREDENTIAL");
   });
