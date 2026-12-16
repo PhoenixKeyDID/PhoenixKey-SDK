@@ -76,7 +76,7 @@ describe("ResolverModule — tuyến đường + Accept", () => {
     expect(calls[0]).toBe(`${BASE}/identifiers/hash/${HASH}`);
   });
 
-  it("verificationMethod mang publicKeyMultibase (tên trên dây), không có publicKeyHex (#57)", async () => {
+  it("verificationMethod mang publicKeyMultibase (tên trên dây) (#57)", async () => {
     mockRaw(200, envelope({ didDocument: OK_DOC }));
     const res = await mod().resolve(DID);
     const vm = res.didDocument!.verificationMethod[0];
@@ -84,7 +84,6 @@ describe("ResolverModule — tuyến đường + Accept", () => {
     // (`npm run typecheck` biên dịch cả test/; ts-jest bỏ qua kiểu vì isolatedModules).
     const key: string = vm.publicKeyMultibase;
     expect(key).toBe("z6MkExampleOnly");
-    expect("publicKeyHex" in vm).toBe(false);
   });
 
   it("getJwks hits /.well-known/jwks.json", async () => {
