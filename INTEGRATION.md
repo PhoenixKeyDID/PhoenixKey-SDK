@@ -408,25 +408,33 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    ba mã:
    - `service_did_not_found` (404): máy chủ không tìm được endpoint nào cho
      ServiceDID — DID không phân giải được hoặc đã bị vô hiệu (máy chủ giữ
-     endpoint trong bộ đệm có hạn, nên DID vừa bị vô hiệu có thể vẫn qua cho
-     tới khi dòng đệm hết hạn), DID chưa khai
+     endpoint trong bộ đệm, hạn mặc định 1 giờ — `phoenixkey.sso.cache-ttl` —
+     nên DID vừa bị vô hiệu có thể vẫn qua cho tới khi dòng đệm hết hạn; lượt
+     sửa hoặc xoá mục qua `/identity/{did}/services` thì bỏ đệm ngay), DID chưa khai
      mục nào, hoặc có khai nhưng không mục nào mang `type: "SsoRedirect"`.
      Ca hay gặp nhất: ghi nhầm một DID cá nhân vào vế `=ServiceDID`. DID cá
      nhân không khai được mục `SsoRedirect` — lượt khai bị từ chối với mã
-     `SERVICE_ENTRY_INVALID` — nên nó không có endpoint nào và rơi vào ca này.
+     `1333` (HTTP 400; `SERVICE_ENTRY_INVALID` là tên enum phía máy chủ, bên
+     tích hợp chỉ thấy số; qua SDK là `err.code === "http_400"`,
+     `err.rawCode === 1333`) — nên nó không có endpoint nào và rơi vào ca này.
      Cách sửa là dùng đúng ServiceDID, không phải khai thêm mục.
    - `redirect_uri_mismatch` (400): có mục `SsoRedirect`, nhưng không mục nào
      khớp nguyên chuỗi với `redirectUri`.
-   - mã `1366` (403): DID trong `aud` không phải ServiceDID nhưng vẫn có mục
-     `SsoRedirect` — chỉ còn gặp với DID cá nhân khai mục đó từ trước khi máy
-     chủ chặn DID cá nhân khai `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
+   - mã `1366` (403): DID trong `aud` không phải ServiceDID (máy chủ từ chối
+     mọi loại khác `SERVICE`: cá nhân, tổ chức `ORG`, `AGENT`, `DEVICE`…) nhưng
+     vẫn có mục `SsoRedirect` — chỉ còn gặp với mục khai từ trước khi máy chủ
+     chặn DID không phải ServiceDID khai `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
      riêng cho mã này, nên hiện câu mặc định của HTTP 403: `en` "Session
      expired. Please sign in again." / `vi` "Phiên đã hết hạn. Vui lòng đăng
      nhập lại." (khoá `errors.unauthorized`). Câu đó bảo đăng nhập lại, nhưng
      đăng nhập lại không cứu được — lỗi nằm ở `aud` phía ứng dụng.
 
-   Sau các cổng của phiên (giới hạn tần suất, phiên hợp lệ, phiên từ khoá cùng
-   máy), máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` →
+   Trước mọi cổng, máy chủ kiểm HÌNH DẠNG yêu cầu: `aud` không khớp khuôn
+   `did:phoenix:…` (chữ thường, hex), `nonce` quá 64 ký tự hoặc thiếu trường
+   bắt buộc ⟹ `400` mã `9800` (`err.code === "enum_invalid_value"`), kể cả
+   khi phiên đã hỏng — nên một `aud` gõ sai không bao giờ tới được ba mã dưới
+   đây. Sau các cổng của phiên (giới hạn tần suất, phiên hợp lệ, phiên từ khoá
+   cùng máy), máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` →
    `redirect_uri_mismatch`; dừng ở lỗi đầu tiên gặp. ServiceDID có endpoint ghim sẵn ở máy chủ (xem
    dưới) thì bỏ qua cổng `1366`.
 

@@ -25,8 +25,8 @@ export type EggAddressErrorCode =
 
 export class EggAddressFormatError extends Error {
   readonly code: EggAddressErrorCode;
-  constructor(code: EggAddressErrorCode, message: string) {
-    super(message);
+  constructor(code: EggAddressErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "EggAddressFormatError";
     this.code = code;
   }
@@ -45,17 +45,26 @@ const MAX_LABEL_LENGTH = 32;
 /**
  * Render a caller-supplied value for an error message. Never throws (a null
  * prototype object, a throwing `toString` or a Symbol cannot escape as a
- * raw error) and never exceeds MAX_LABEL_LENGTH code points plus one ellipsis.
+ * raw error), never exceeds MAX_LABEL_LENGTH code points plus one ellipsis,
+ * and the result is safe to log: a lone surrogate (which makes
+ * `encodeURIComponent(message)` throw) and a control character such as a
+ * newline (which forges a log line) are each replaced by U+FFFD.
  */
 function safeLabel(v: unknown): string {
   // Objects and functions are never stringified (their toString is caller code).
   // String(v) of a string, number, boolean, bigint, symbol, null or undefined cannot throw.
   const s = typeof v === "string" ? v : typeof v === "object" || typeof v === "function" ? `[${typeof v}]` : String(v);
-  if (s.length <= MAX_LABEL_LENGTH) return s;
-  // Cut on a code point boundary so a surrogate pair is never split (a lone
-  // surrogate makes encodeURIComponent(message) throw). 2·N UTF-16 units hold
-  // at least N code points; a pair split at that edge lies past index N.
-  return `${Array.from(s.slice(0, 2 * MAX_LABEL_LENGTH)).slice(0, MAX_LABEL_LENGTH).join("")}…`;
+  // Look at no more than 2·N + 2 UTF-16 units: that holds at least N + 1 code
+  // points when the input has more than N, which is all the cut needs. Array.from
+  // walks code points, so a surrogate pair is never split; an unpaired
+  // surrogate comes out as a one-unit element and is replaced below.
+  const points = Array.from(s.slice(0, 2 * MAX_LABEL_LENGTH + 2));
+  const cut = points.length > MAX_LABEL_LENGTH;
+  const clean = points.slice(0, MAX_LABEL_LENGTH).map((ch) => {
+    const cp = ch.codePointAt(0) as number;
+    return cp < 0x20 || cp === 0x7f || (cp >= 0xd800 && cp <= 0xdfff) ? "\uFFFD" : ch;
+  });
+  return `${clean.join("")}${cut ? "…" : ""}`;
 }
 
 /**

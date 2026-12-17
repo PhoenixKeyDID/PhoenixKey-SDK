@@ -403,6 +403,77 @@ describe("egg address hardening", () => {
     expect(message).toContain(`${"a".repeat(31)}\u{1F600}…`);
   });
 
+  describe("a short network label is made safe to log too", () => {
+    const messageFor = (net: string): string => {
+      try {
+        encodeEnterpriseScriptAddress(CRED, net as never);
+      } catch (e) {
+        return (e as Error).message;
+      }
+      throw new Error("expected a throw");
+    };
+
+    it("a lone surrogate inside a short label is replaced, so encodeURIComponent does not throw", () => {
+      const message = messageFor("pre\uD800prod");
+      expect(() => encodeURIComponent(message)).not.toThrow();
+      expect(message).toBe("unknown network: pre\uFFFDprod");
+      const low = messageFor("pre\uDC00prod");
+      expect(() => encodeURIComponent(low)).not.toThrow();
+    });
+
+    it("a valid surrogate pair in a short label is kept whole", () => {
+      expect(messageFor("a\u{1F600}b")).toBe("unknown network: a\u{1F600}b");
+    });
+
+    it("a line break or other control character cannot forge a log line", () => {
+      const message = messageFor("x\nERROR forged\r\u0000\u007f");
+      expect(message).not.toMatch(/[\u0000-\u001f\u007f]/);
+      expect(message).toBe("unknown network: x\uFFFDERROR forged\uFFFD\uFFFD\uFFFD");
+    });
+
+    it("no ellipsis when nothing was cut, one when something was", () => {
+      expect(messageFor("a".repeat(32))).toBe(`unknown network: ${"a".repeat(32)}`);
+      expect(messageFor("a".repeat(33))).toBe(`unknown network: ${"a".repeat(32)}…`);
+      // 20 astral code points = 40 UTF-16 units: longer than 32 units, still under 32 code points.
+      const astral = "\u{1F600}".repeat(20);
+      expect(messageFor(astral)).toBe(`unknown network: ${astral}`);
+    });
+  });
+
+  describe("the unreadable-field error keeps the original as cause", () => {
+    it("a throwing getter on a mainnet egg gives INVALID_INPUT_TYPE (field reads run before the network gate) and keeps the cause", () => {
+      const boom = new Error("index getter");
+      const egg = {
+        bech32: "x",
+        network: "mainnet",
+        get index(): number {
+          throw boom;
+        },
+      };
+      let caught: unknown;
+      try {
+        displayEggAddress(egg as unknown as EggAddress);
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(EggAddressFormatError);
+      expect((caught as EggAddressFormatError).code).toBe("INVALID_INPUT_TYPE");
+      expect((caught as Error).cause).toBe(boom);
+    });
+
+    it("a Proxy trap error is kept as cause", () => {
+      const trap = new TypeError("trap");
+      const egg = new Proxy({}, { get() { throw trap; } });
+      let caught: unknown;
+      try {
+        displayEggAddress(egg as EggAddress);
+      } catch (e) {
+        caught = e;
+      }
+      expect((caught as Error).cause).toBe(trap);
+    });
+  });
+
   it("bech32Encode rejects upper-case or out-of-range prefix characters", () => {
     const d = new Uint8Array(4);
     expect(() => bech32Encode("ADDR", d)).toThrow(Bech32Error);

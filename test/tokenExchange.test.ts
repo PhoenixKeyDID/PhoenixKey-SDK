@@ -154,6 +154,29 @@ describe("exchange() — lỗi 401 / 403 / 400 phân biệt được", () => {
     ).rejects.toMatchObject({ code: "service_did_not_found" });
   });
 
+  // INTEGRATION.md nói: 1366 và 1333 chưa có tên riêng ở SDK (đọc bằng `http_<status>` + `rawCode`),
+  // còn aud sai khuôn ra 9800 `enum_invalid_value`. Ba bài dưới ghim đúng ba câu đó.
+  it("403 AUD_NOT_SERVICE_DID (1366) → code 'http_403', rawCode 1366 (chưa có tên riêng)", async () => {
+    mockFetch(async () => errResponse(1366, 403, "aud did:phoenix:x is not a ServiceDID"));
+    await expect(
+      newModule().exchange({ sessionToken: SESSION_TOKEN, aud: AUD, redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: "http_403", status: 403, rawCode: 1366 });
+  });
+
+  it("400 SERVICE_ENTRY_INVALID (1333) → code 'http_400', rawCode 1333 (tên enum không ra tới bên tích hợp)", async () => {
+    mockFetch(async () => errResponse(1333, 400, "Chỉ DID dịch vụ (ServiceDID) mới khai được SsoRedirect"));
+    await expect(
+      newModule().exchange({ sessionToken: SESSION_TOKEN, aud: AUD, redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: "http_400", status: 400, rawCode: 1333 });
+  });
+
+  it("400 ENUM_INVALID_VALUE (9800) → code 'enum_invalid_value' — yêu cầu sai hình dạng, trước mọi cổng phiên", async () => {
+    mockFetch(async () => errResponse(9800, 400, "aud: aud must be a did:phoenix string (lowercase hex)"));
+    await expect(
+      newModule().exchange({ sessionToken: SESSION_TOKEN, aud: AUD, redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: "enum_invalid_value", status: 400, rawCode: 9800 });
+  });
+
   it("429 RATE_LIMITED (1332) → code 'rate_limited'", async () => {
     mockFetch(async () => errResponse(1332, 429, "Max 10 exchanges per minute per session_token"));
     await expect(
