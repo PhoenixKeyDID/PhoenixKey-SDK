@@ -295,7 +295,12 @@ export type W3CDIDDocument = {
     id: string;
     type: string;
     controller: string;
-    publicKeyHex: string;
+    /**
+     * Khoá công khai theo W3C DID Core: multibase `z` + base58btc của
+     * (multicodec varint ‖ byte khoá). Máy chủ KHÔNG xuất `publicKeyHex`
+     * (`W3CVerificationMethod` ở PhoenixKey-Database chỉ có trường này).
+     */
+    publicKeyMultibase: string;
   }>;
   authentication: string[];
   assertionMethod: string[];
