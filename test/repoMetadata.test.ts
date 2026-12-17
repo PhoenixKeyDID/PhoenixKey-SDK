@@ -1,0 +1,46 @@
+/**
+ * Siêu dữ liệu của kho: giấy phép khai ở `package.json` và README phải có tệp
+ * `LICENSE` đúng giấy phép đó, và không còn tên tổ chức đã chết trong mã nguồn.
+ */
+
+import { readFileSync, readdirSync, statSync } from "fs";
+import { join } from "path";
+
+const ROOT = join(__dirname, "..");
+const read = (p: string): string => readFileSync(join(ROOT, p), "utf8");
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(join(ROOT, dir)).flatMap((name) => {
+    const rel = join(dir, name);
+    return statSync(join(ROOT, rel)).isDirectory() ? sourceFiles(rel) : [rel];
+  });
+}
+
+describe("giấy phép", () => {
+  it("package.json khai MIT và LICENSE là văn bản MIT", () => {
+    expect(JSON.parse(read("package.json")).license).toBe("MIT");
+    const text = read("LICENSE");
+    expect(text.startsWith("MIT License\n")).toBe(true);
+    expect(text).toMatch(/^Copyright \(c\) \d{4} \S/m);
+    expect(text).toContain("Permission is hereby granted, free of charge");
+  });
+
+  it("README khai cùng giấy phép", () => {
+    expect(read("README.md")).toMatch(/^License: MIT\.$/m);
+  });
+});
+
+describe("tên tổ chức cũ và liên kết đã chết", () => {
+  it("không còn MagicLampNetwork trong src/", () => {
+    const hits = sourceFiles("src").filter((f) => read(f).includes("MagicLampNetwork"));
+    expect(hits).toEqual([]);
+  });
+
+  it("README không trỏ PhoenixKey_Interface.md (tệp không có ở kho nào công khai)", () => {
+    expect(read("README.md")).not.toContain("PhoenixKey_Interface.md");
+  });
+
+  it("package.json homepage không trỏ docs.phoenixkey.me (không có bản ghi DNS)", () => {
+    expect(JSON.parse(read("package.json")).homepage).not.toContain("docs.phoenixkey.me");
+  });
+});

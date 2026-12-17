@@ -481,7 +481,7 @@ try {
 
 ## Reference
 
-- Spec: [PhoenixKey_Interface.md v1.4.3](https://github.com/AladinContract/PhoenixKey-Database/blob/main/docs/PhoenixKey_Interface.md)
+- Integration declaration (endpoints, readiness, error codes): [INTEGRATION.md](INTEGRATION.md)
 - Live API: `https://api.phoenixkey.me/api/v1/swagger-ui.html`
 - Tokens — `temp_token` 5 min (login SSE), `session_token` 24 h (auth header), `linked_device_token` 30 days (skip QR), `app_token` 15 min (per-`ServiceDID` SSO via `POST /auth/token/exchange` — verify with `AppTokenVerifier`, see Step 7).
 

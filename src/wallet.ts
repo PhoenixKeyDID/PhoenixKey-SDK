@@ -35,7 +35,7 @@ function bech32ToBytes(addr: string): Uint8Array {
 /**
  * Extract the 28-byte payment key hash (hex) from a Cardano Shelley bech32
  * address (`addr` / `addr_test`). This is the `ownerPkh` that
- * MagicLampNetwork/MAGIC (vault-based, canonical) expects: the CIP-1852
+ * MagicLampEco/MAGIC (vault-based, canonical) expects: the CIP-1852
  * Wallet_Key payment credential that holds LAMP and signs vault spends
  * (vault.ak: `datum.owner ∈ extra_signatories`).
  *
@@ -235,7 +235,7 @@ export class WalletModule {
 
   /**
    * MAGIC integration bridge — resolve a user's `ownerPkh` for
-   * MagicLampNetwork/MAGIC (the canonical vault-based protocol consumed via
+   * MagicLampEco/MAGIC (the canonical vault-based protocol consumed via
    * MagicSDK). Returns the 28-byte hex payment key hash of the user's
    * registered Cardano wallet — what `did.resolvePkh(userId)` provides in the
    * MagicSDK INTEGRATOR_GUIDE.

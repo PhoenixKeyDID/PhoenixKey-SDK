@@ -3,7 +3,7 @@
  *
  * Identity & auth SDK for the MagicLamp / Aladin ecosystem.
  *
- * Docs: https://docs.phoenixkey.me
+ * Docs: https://github.com/PhoenixKeyDID/PhoenixKey-SDK#readme
  * API:  https://api.phoenixkey.me/api/v1
  */
 

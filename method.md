@@ -227,12 +227,8 @@ Submit a Cardano transaction setting `revoked_ms` in the TAAD datum. Requires cu
 
 | Component | URL |
 |-----------|-----|
-| Full method specification | https://phoenixkey.me/did-method/v1/full |
-| TAAD Validator (Plutus V3) | https://github.com/PhoenixKeyDID/phoenixkey-validator |
-| Resolver (Node.js) | https://github.com/PhoenixKeyDID/did-phoenix-resolver |
-| Universal Resolver Driver | https://github.com/PhoenixKeyDID/uni-resolver-driver-did-phoenix |
+| Method specification (this document) | https://phoenixkey.me/did-method/v1 |
 | JSON-LD Context | https://phoenixkey.me/context/v1 |
-| Mathematical Specification | https://phoenixkey.me/spec/math/v4.6 |
 
 ---
 
