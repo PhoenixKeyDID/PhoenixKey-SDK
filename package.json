@@ -41,7 +41,7 @@
     "typescript": "^5.4.0"
   },
   "keywords": ["phoenixkey", "magiclamp", "aladin", "cardano", "did", "identity", "auth", "web3"],
-  "author": "MagicLamp Network",
+  "author": "MagicLampEco",
   "license": "MIT",
   "repository": {
     "type": "git",

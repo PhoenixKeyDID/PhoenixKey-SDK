@@ -21,8 +21,12 @@ describe("giấy phép", () => {
     expect(JSON.parse(read("package.json")).license).toBe("MIT");
     const text = read("LICENSE");
     expect(text.startsWith("MIT License\n")).toBe(true);
-    expect(text).toMatch(/^Copyright \(c\) \d{4} \S/m);
+    expect(text).toMatch(/^Copyright \(c\) \d{4} MagicLampEco$/m);
     expect(text).toContain("Permission is hereby granted, free of charge");
+  });
+
+  it("package.json đứng tên cùng chủ bản quyền với LICENSE", () => {
+    expect(JSON.parse(read("package.json")).author).toBe("MagicLampEco");
   });
 
   it("README khai cùng giấy phép", () => {
