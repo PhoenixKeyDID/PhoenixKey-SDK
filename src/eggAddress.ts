@@ -152,8 +152,12 @@ export function displayEggAddress(egg: EggAddress): EggAddressDisplay {
   let network: EggNetwork;
   try {
     ({ bech32, index, network } = egg);
-  } catch {
-    throw new EggAddressFormatError("INVALID_INPUT_TYPE", "egg fields could not be read");
+  } catch (cause) {
+    // The reading itself threw (getter, Proxy trap): keep the original as `cause`
+    // so an integrator can see which field failed. This read runs BEFORE the
+    // network gate, so a throwing `index` getter gives INVALID_INPUT_TYPE even
+    // when `network` is "mainnet".
+    throw new EggAddressFormatError("INVALID_INPUT_TYPE", "egg fields could not be read", { cause });
   }
   // Network first, so the error code never depends on `index`: mainnet is
   // NETWORK_NOT_OPEN, any other value that is not "testnet" is BAD_NETWORK.
