@@ -47,9 +47,13 @@ const MAX_LABEL_LENGTH = 32;
  * prototype object, a throwing `toString` or a Symbol cannot escape as a
  * raw error), never exceeds MAX_LABEL_LENGTH code points plus one ellipsis,
  * and the result is safe to log: a lone surrogate (which makes
- * `encodeURIComponent(message)` throw) and a control character such as a
- * newline (which forges a log line) are each replaced by U+FFFD.
+ * `encodeURIComponent(message)` throw) and any character that can break or
+ * hide a log line are each replaced by U+FFFD: control characters (C0, DEL
+ * and C1, so NEL too), format characters (bidi overrides such as U+202E,
+ * zero-width characters) and the line and paragraph separators U+2028/U+2029.
  */
+const UNSAFE_IN_LOG = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
+
 function safeLabel(v: unknown): string {
   // Objects and functions are never stringified (their toString is caller code).
   // String(v) of a string, number, boolean, bigint, symbol, null or undefined cannot throw.
@@ -60,10 +64,7 @@ function safeLabel(v: unknown): string {
   // surrogate comes out as a one-unit element and is replaced below.
   const points = Array.from(s.slice(0, 2 * MAX_LABEL_LENGTH + 2));
   const cut = points.length > MAX_LABEL_LENGTH;
-  const clean = points.slice(0, MAX_LABEL_LENGTH).map((ch) => {
-    const cp = ch.codePointAt(0) as number;
-    return cp < 0x20 || cp === 0x7f || (cp >= 0xd800 && cp <= 0xdfff) ? "\uFFFD" : ch;
-  });
+  const clean = points.slice(0, MAX_LABEL_LENGTH).map((ch) => (UNSAFE_IN_LOG.test(ch) ? "\uFFFD" : ch));
   return `${clean.join("")}${cut ? "…" : ""}`;
 }
 

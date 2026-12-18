@@ -421,7 +421,7 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    - `redirect_uri_mismatch` (400): có mục `SsoRedirect`, nhưng không mục nào
      khớp nguyên chuỗi với `redirectUri`.
    - mã `1366` (403): DID trong `aud` không phải ServiceDID (máy chủ từ chối
-     mọi loại khác `SERVICE`: cá nhân, tổ chức `ORG`, `AGENT`, `DEVICE`…) nhưng
+     mọi loại khác `SERVICE`: cá nhân, tổ chức `ORG`, `AGENT`, `DEVICE`…, kể cả DID chưa có loại) nhưng
      vẫn có mục `SsoRedirect` — chỉ còn gặp với mục khai từ trước khi máy chủ
      chặn DID không phải ServiceDID khai `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
      riêng cho mã này, nên hiện câu mặc định của HTTP 403: `en` "Session

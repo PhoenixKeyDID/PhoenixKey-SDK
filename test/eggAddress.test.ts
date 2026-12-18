@@ -431,12 +431,20 @@ describe("egg address hardening", () => {
       expect(message).toBe("unknown network: x\uFFFDERROR forged\uFFFD\uFFFD\uFFFD");
     });
 
+    it("NEL, the line and paragraph separators and a bidi override are replaced too", () => {
+      expect(messageFor("x\u0085ERROR forged")).toBe("unknown network: x\uFFFDERROR forged");
+      expect(messageFor("x\u2028y\u2029z")).toBe("unknown network: x\uFFFDy\uFFFDz");
+      expect(messageFor("a\u202Eb\u200Bc")).toBe("unknown network: a\uFFFDb\uFFFDc");
+    });
+
     it("no ellipsis when nothing was cut, one when something was", () => {
       expect(messageFor("a".repeat(32))).toBe(`unknown network: ${"a".repeat(32)}`);
       expect(messageFor("a".repeat(33))).toBe(`unknown network: ${"a".repeat(32)}…`);
       // 20 astral code points = 40 UTF-16 units: longer than 32 units, still under 32 code points.
       const astral = "\u{1F600}".repeat(20);
       expect(messageFor(astral)).toBe(`unknown network: ${astral}`);
+      // 33 astral code points: the 2·N + 2 unit window must still see the 33rd, so the cut shows.
+      expect(messageFor("\u{1F600}".repeat(33))).toBe(`unknown network: ${"\u{1F600}".repeat(32)}…`);
     });
   });
 
