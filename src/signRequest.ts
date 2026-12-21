@@ -1,7 +1,7 @@
 /**
  * PhoenixKey SDK — Sign Request Module
  *
- * Web ↔ mobile signature relay (spec PhoenixKey_Interface.md §7 + API.md §3).
+ * Web ↔ mobile signature relay (INTEGRATION.md + API.md §3).
  *
  * Flow:
  * 1. `create(intent)` — POST /sign/request → {request_id, expires_at}

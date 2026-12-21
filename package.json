@@ -41,11 +41,11 @@
     "typescript": "^5.4.0"
   },
   "keywords": ["phoenixkey", "magiclamp", "aladin", "cardano", "did", "identity", "auth", "web3"],
-  "author": "MagicLamp Network",
+  "author": "MagicLampEco",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/PhoenixKeyDID/PhoenixKey-SDK"
   },
-  "homepage": "https://docs.phoenixkey.me"
+  "homepage": "https://github.com/PhoenixKeyDID/PhoenixKey-SDK#readme"
 }

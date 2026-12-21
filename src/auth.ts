@@ -1,7 +1,7 @@
 /**
  * PhoenixKey SDK — Auth Module
  *
- * QR-pairing login flow (spec PhoenixKey_Interface.md §6 + API.md §2):
+ * QR-pairing login flow (INTEGRATION.md + API.md §2):
  *
  * 1. `initSession()`      — POST /auth/session/init → {session_id, challenge, temp_token, expires_at}
  * 2. `buildQrPayload()`   — encode QR JSON theo spec §6.3 (base64url)
@@ -131,7 +131,7 @@ export class AuthModule {
   }
 
   /**
-   * Build QR payload theo spec PhoenixKey_Interface.md §6.3.
+   * Build QR payload theo INTEGRATION.md (mục đăng nhập bằng QR).
    *
    * Schema: `{ v: 1, sid, ch, dom, exp }` → base64url encode JSON.
    *

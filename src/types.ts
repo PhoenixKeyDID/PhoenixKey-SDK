@@ -1,7 +1,7 @@
 /**
  * PhoenixKey SDK — Shared Types
  *
- * Derived from PhoenixKey backend spec (PhoenixKey_Interface.md v1.4.3) +
+ * Derived from the PhoenixKey backend contract (INTEGRATION.md) +
  * API.md from PhoenixKey-Database. All field names follow snake_case to
  * match backend Jackson convention.
  */
@@ -79,7 +79,7 @@ export type LoginSessionStatus = {
 };
 
 /**
- * QR payload (spec PhoenixKey_Interface.md §6.3 line 517-528).
+ * QR payload (INTEGRATION.md, QR login section).
  *
  * Web SDK build payload này từ `LoginSessionInit` + config.domain, encode
  * base64url, render thành QR image. Mobile (Aladin app) scan → base64url
