@@ -44,6 +44,14 @@ describe("tên tổ chức cũ và liên kết đã chết", () => {
     expect(read("README.md")).not.toContain("PhoenixKey_Interface.md");
   });
 
+  it("src/ không trỏ PhoenixKey_Interface.md hay docs.phoenixkey.me (chú thích đi vào .d.ts)", () => {
+    const hits = sourceFiles("src").filter((f) => {
+      const s = read(f);
+      return s.includes("PhoenixKey_Interface.md") || s.includes("docs.phoenixkey.me");
+    });
+    expect(hits).toEqual([]);
+  });
+
   it("package.json homepage không trỏ docs.phoenixkey.me (không có bản ghi DNS)", () => {
     expect(JSON.parse(read("package.json")).homepage).not.toContain("docs.phoenixkey.me");
   });
