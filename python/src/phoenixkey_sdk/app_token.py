@@ -73,12 +73,18 @@ def _is_number(x: object) -> bool:
 
 
 def _b64url_decode(segment: str) -> bytes:
+    """Strict RFC 7515 base64url: no padding, no whitespace, no ``+`` or ``/``,
+    unused trailing bits zero. Anything looser gives one signature many accepted
+    spellings."""
     b64 = segment.replace("-", "+").replace("_", "/")
     padded = b64 + "=" * ((4 - len(b64) % 4) % 4)
     try:
-        return base64.b64decode(padded, validate=True)
+        raw = base64.b64decode(padded, validate=True)
     except (binascii.Error, ValueError) as e:
         raise ValueError("invalid base64url") from e
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != segment:
+        raise ValueError("not canonical base64url")
+    return raw
 
 
 def ed25519_jwk_thumbprint(jwk: Mapping[str, Any]) -> str:

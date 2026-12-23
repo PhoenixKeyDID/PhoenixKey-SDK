@@ -672,6 +672,32 @@ async function buildTokenCases() {
       return `${h}.${p}.`;
     })(),
   });
+  // One signature, one spelling: each variant decodes to the same 64 bytes under a lenient decoder.
+  const respell = async (name, f) =>
+    add(name, {
+      token: (() => {
+        // First nonce whose signature uses `-` or `_`, so the standard-alphabet variant differs.
+        let h, p, sig;
+        for (let i = 0; !/[-_]/.test(sig ?? ""); i++)
+          [h, p, sig] = mintToken({ header: baseHeader(), payload: { ...basePayload(), nonce: `n-respell-${i}` } }).split(".");
+        const out = f(sig);
+        if (out === sig) throw new Error(`${name}: variant equals the original`);
+        return `${h}.${p}.${out}`;
+      })(),
+    });
+  await respell("signature_with_inner_whitespace", (s) => `${s.slice(0, 10)} ${s.slice(10)}`);
+  await respell("signature_with_trailing_newline", (s) => `${s}\n`);
+  await respell("signature_with_padding", (s) => `${s}==`);
+  await respell("signature_standard_base64_alphabet", (s) => s.replaceAll("-", "+").replaceAll("_", "/"));
+  await respell("signature_nonzero_trailing_bits", (s) => {
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    return s.slice(0, -1) + abc[abc.indexOf(s.at(-1)) + 1];
+  });
+  await add("jwks_x_with_padding", { jwks: jwksOk([srvK1.jwk("k1", { x: `${b64url(srvK1.pub)}=` })]) });
+  await add("without_audience_mode_array_returns_first", {
+    mode: "no-aud",
+    payload: { ...basePayload(), aud: ["did:phoenix:svc:other", SVC] },
+  });
   await add("signature_segment_not_base64", {
     token: (() => {
       const [h, p] = mintToken({ header: baseHeader(), payload: basePayload() }).split(".");

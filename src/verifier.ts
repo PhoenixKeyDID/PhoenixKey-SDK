@@ -436,7 +436,7 @@ function canonicalJsonString(obj: unknown): string {
 export type AppTokenClaims = {
   iss: string;
   sub: string;
-  /** ServiceDID this token was minted for. Raw JWT `aud` may be a string or a 1-element array — normalized to string here. */
+  /** ServiceDID this token was minted for. `verify()`: the `expectedAud` that matched. `verifyWithoutAudience()`: the first `aud` entry, unchecked. */
   aud: string;
   iat: number;
   exp: number;
@@ -807,7 +807,15 @@ export class AppTokenVerifier {
         message: `Unsupported JWK kty/crv: ${key.kty}/${key.crv}`,
       });
     }
-    return base64UrlToBytes(key.x);
+    try {
+      return base64UrlToBytes(key.x);
+    } catch {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "jwks_key_not_found",
+        message: "JWK has no valid 'x' coordinate",
+      });
+    }
   }
 
   private async getJwks(): Promise<Jwks> {
@@ -922,7 +930,20 @@ function splitToken(token: string): {
   };
 }
 
+/**
+ * Strict RFC 7515 base64url: no padding, no whitespace, no `+` or `/`, unused
+ * trailing bits zero. `atob` is lenient on all of these, which would give one
+ * signature many accepted spellings.
+ */
 function base64UrlToBytes(b64url: string): Uint8Array {
+  const bytes = decodeBase64Url(b64url);
+  if (bytesToBase64Url(bytes) !== b64url) {
+    throw new Error("base64UrlToBytes: not canonical base64url");
+  }
+  return bytes;
+}
+
+function decodeBase64Url(b64url: string): Uint8Array {
   const b64 = b64url.replaceAll("-", "+").replaceAll("_", "/");
   const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
   if (typeof atob === "function") {
