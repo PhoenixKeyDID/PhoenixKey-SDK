@@ -92,7 +92,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pyvenv"
           "$RUNNER_TEMP/pyvenv/bin/pip" -q install './python[test]'
           # pytest nạp mã từ `src`; dòng này kiểm chính gói vừa cài, đứng ngoài `python/`.
-          (cd "$RUNNER_TEMP" && "$RUNNER_TEMP/pyvenv/bin/python" -c 'import phoenixkey_sdk as p; assert "site-packages" in p.__file__, p.__file__; p.AppTokenVerifier')
+          (cd "$RUNNER_TEMP" && "$RUNNER_TEMP/pyvenv/bin/python" -I -c 'import phoenixkey_sdk as p; assert "site-packages" in p.__file__, p.__file__; p.AppTokenVerifier')
           cd python
           "$RUNNER_TEMP/pyvenv/bin/python" -m pytest -q
 
