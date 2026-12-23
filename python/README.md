@@ -220,9 +220,8 @@ of raising.
   `undefined` (omitted) from `null` (error); and the one-time warning goes to
   `warnings.warn` (`UserWarning`) instead of `console.warn`. `on_warning` is the same hook as
   `onWarning`.
-* The detail text of `resolve_failed: ...` (network errors, unparseable JSON) and of an
-  undecodable `app_token` signature segment differs by runtime. The prefix and the error
-  `code` are the same.
+* The detail text of `resolve_failed: ...` (network errors, unparseable JSON) differs by
+  runtime. The prefix and the error `code` are the same.
 * Ed25519 uses OpenSSL (RFC 8032). The TypeScript library accepts a few non-canonical
   encodings (ZIP-215) that OpenSSL refuses; Python is the stricter of the two.
 * `canonical_json_bytes` raises `TypeError` for types JSON cannot represent (and for non-string

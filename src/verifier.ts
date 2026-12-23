@@ -436,7 +436,7 @@ function canonicalJsonString(obj: unknown): string {
 export type AppTokenClaims = {
   iss: string;
   sub: string;
-  /** ServiceDID this token was minted for. Raw JWT `aud` may be a string or a 1-element array — normalized to string here. */
+  /** ServiceDID this token was minted for. `verify()`: the `expectedAud` that matched. `verifyWithoutAudience()`: the first `aud` entry, unchecked. */
   aud: string;
   iat: number;
   exp: number;
@@ -735,7 +735,8 @@ export class AppTokenVerifier {
     return {
       iss: typeof payload.iss === "string" ? payload.iss : "",
       sub: typeof payload.sub === "string" ? payload.sub : "",
-      aud: typeof audValues[0] === "string" ? audValues[0] : "",
+      // The audience that was checked, not whichever one the issuer listed first.
+      aud: expectedAud ?? (typeof audValues[0] === "string" ? audValues[0] : ""),
       iat: typeof payload.iat === "number" ? payload.iat : 0,
       exp,
       nonce: typeof payload.nonce === "string" ? payload.nonce : undefined,
@@ -806,7 +807,15 @@ export class AppTokenVerifier {
         message: `Unsupported JWK kty/crv: ${key.kty}/${key.crv}`,
       });
     }
-    return base64UrlToBytes(key.x);
+    try {
+      return base64UrlToBytes(key.x);
+    } catch {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "jwks_key_not_found",
+        message: "JWK has no valid 'x' coordinate",
+      });
+    }
   }
 
   private async getJwks(): Promise<Jwks> {
@@ -899,17 +908,42 @@ function splitToken(token: string): {
     });
   }
 
+  let signature: Uint8Array;
+  try {
+    signature = base64UrlToBytes(sigB64);
+  } catch {
+    // atob() throws a DOMException; callers only handle PhoenixKeyError.
+    throw new PhoenixKeyError({
+      status: 0,
+      code: "malformed_token",
+      message: "app_token signature segment is not valid base64url",
+    });
+  }
+
   return {
     header,
     payload,
     // JWS signing input is the exact ASCII bytes of `${header}.${payload}`
     // BEFORE any decoding — not a re-serialization of the parsed JSON.
     signingInput: new TextEncoder().encode(`${headerB64}.${payloadB64}`),
-    signature: base64UrlToBytes(sigB64),
+    signature,
   };
 }
 
+/**
+ * Strict RFC 7515 base64url: no padding, no whitespace, no `+` or `/`, unused
+ * trailing bits zero. `atob` is lenient on all of these, which would give one
+ * signature many accepted spellings.
+ */
 function base64UrlToBytes(b64url: string): Uint8Array {
+  const bytes = decodeBase64Url(b64url);
+  if (bytesToBase64Url(bytes) !== b64url) {
+    throw new Error("base64UrlToBytes: not canonical base64url");
+  }
+  return bytes;
+}
+
+function decodeBase64Url(b64url: string): Uint8Array {
   const b64 = b64url.replaceAll("-", "+").replaceAll("_", "/");
   const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
   if (typeof atob === "function") {

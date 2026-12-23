@@ -56,7 +56,8 @@ def key_role_at_least(role: KeyRole, minimum: KeyRole) -> bool:
 class AppTokenClaims:
     iss: str
     sub: str
-    #: The ServiceDID the token was minted for (a 1-element ``aud`` array is normalised to a string).
+    #: ``verify()``: the ``expected_aud`` that matched. ``verify_without_audience()``: the first ``aud``
+    #: entry, unchecked.
     aud: str
     iat: float
     exp: float
@@ -72,12 +73,18 @@ def _is_number(x: object) -> bool:
 
 
 def _b64url_decode(segment: str) -> bytes:
+    """Strict RFC 7515 base64url: no padding, no whitespace, no ``+`` or ``/``,
+    unused trailing bits zero. Anything looser gives one signature many accepted
+    spellings."""
     b64 = segment.replace("-", "+").replace("_", "/")
     padded = b64 + "=" * ((4 - len(b64) % 4) % 4)
     try:
-        return base64.b64decode(padded, validate=True)
+        raw = base64.b64decode(padded, validate=True)
     except (binascii.Error, ValueError) as e:
         raise ValueError("invalid base64url") from e
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != segment:
+        raise ValueError("not canonical base64url")
+    return raw
 
 
 def ed25519_jwk_thumbprint(jwk: Mapping[str, Any]) -> str:
@@ -297,7 +304,8 @@ class AppTokenVerifier:
         return AppTokenClaims(
             iss=s("iss"),
             sub=s("sub"),
-            aud=aud_values[0] if aud_values and isinstance(aud_values[0], str) else "",
+            # The audience that was checked, not whichever one the issuer listed first.
+            aud=expected_aud or (aud_values[0] if aud_values and isinstance(aud_values[0], str) else ""),
             iat=iat if _is_number(iat) else 0,
             exp=exp,
             nonce=opt_s("nonce"),

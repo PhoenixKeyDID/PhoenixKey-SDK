@@ -56,14 +56,9 @@ def test_app_token_matches_typescript(case):
     else:
         with pytest.raises(PhoenixKeyError) as ei:
             run()
-        if exp["error"]["name"] == "PhoenixKeyError":
-            assert ei.value.code == exp["error"]["code"]
-            assert ei.value.status == exp["error"]["status"]
-        else:
-            # TypeScript lets a DOMException from atob() escape on an undecodable
-            # signature segment; Python reports it as a malformed token instead.
-            assert case["name"] == "signature_segment_not_base64"
-            assert ei.value.code == "malformed_token"
+        assert exp["error"]["name"] == "PhoenixKeyError"
+        assert ei.value.code == exp["error"]["code"]
+        assert ei.value.status == exp["error"]["status"]
     assert calls == [e["url"] for e in case["exchanges"]]
     # The one-time "no key pinning" warning: same count as the TypeScript run.
     assert len(warned) == case["warnings_emitted"]
