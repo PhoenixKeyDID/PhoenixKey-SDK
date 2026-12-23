@@ -5,9 +5,7 @@
     "fixed_now": 1760000000,
     "api_url": "https://api.example.test/api/v1",
     "service_did": "did:phoenix:svc:orilife",
-    "user_did": "did:phoenix:aaaaaaaaaaaaa:0000000000000000000000000000000000000000000000000000000000000000",
-    "noble_curves": "1.9.7",
-    "noble_hashes": "1.8.0"
+    "user_did": "did:phoenix:aaaaaaaaaaaaa:0000000000000000000000000000000000000000000000000000000000000000"
   },
   "keys": {
     "p256": {

@@ -872,11 +872,11 @@ function isPinned(key: Jwk, pinned: ReadonlySet<string>): boolean {
 const NO_BASE64 = "base64_unavailable";
 
 /** The runtime is missing a decoder: says nothing about the token or the key. */
-function noBase64Error(): PhoenixKeyError {
+function noBase64Error(missing: "atob" | "btoa"): PhoenixKeyError {
   return new PhoenixKeyError({
     status: 0,
     code: NO_BASE64,
-    message: "This runtime has neither atob/btoa nor Buffer; add a base64 polyfill",
+    message: `This runtime has neither ${missing} nor Buffer; add a base64 polyfill`,
   });
 }
 
@@ -895,7 +895,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
     const NodeBuffer = (
       globalThis as { Buffer?: { from(s: string, enc: string): { toString(enc: string): string } } }
     ).Buffer;
-    if (!NodeBuffer) throw noBase64Error();
+    if (!NodeBuffer) throw noBase64Error("btoa");
     b64 = NodeBuffer.from(bin, "binary").toString("base64");
   }
   return b64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -979,7 +979,7 @@ function decodeBase64Url(b64url: string): Uint8Array {
   }
   const NodeBuffer = (globalThis as { Buffer?: { from(s: string, enc: string): Uint8Array } }).Buffer;
   if (!NodeBuffer) {
-    throw noBase64Error();
+    throw noBase64Error("atob");
   }
   return new Uint8Array(NodeBuffer.from(padded, "base64"));
 }

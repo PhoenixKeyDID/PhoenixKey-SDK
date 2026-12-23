@@ -672,6 +672,13 @@ async function buildTokenCases() {
       return `${h}.${p}.`;
     })(),
   });
+  // Sets a trailing bit that canonical base64url requires to be zero.
+  const bumpLast = (s) => {
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const next = abc[abc.indexOf(s.at(-1)) + 1];
+    if (!next) throw new Error("bumpLast: the last character has no successor");
+    return s.slice(0, -1) + next;
+  };
   // One signature, one spelling: each variant decodes to the same 64 bytes under a lenient decoder.
   const respell = async (name, f) =>
     add(name, {
@@ -689,10 +696,7 @@ async function buildTokenCases() {
   await respell("signature_with_trailing_newline", (s) => `${s}\n`);
   await respell("signature_with_padding", (s) => `${s}==`);
   await respell("signature_standard_base64_alphabet", (s) => s.replaceAll("-", "+").replaceAll("_", "/"));
-  await respell("signature_nonzero_trailing_bits", (s) => {
-    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    return s.slice(0, -1) + abc[abc.indexOf(s.at(-1)) + 1];
-  });
+  await respell("signature_nonzero_trailing_bits", bumpLast);
   // Signed over the respelled segment, so the spelling is the only fault.
   const signSegments = (h, p) => `${h}.${p}.${b64url(ed25519.sign(utf8(`${h}.${p}`), srvK1.priv))}`;
   const seg = (obj, rem) => {
@@ -700,10 +704,6 @@ async function buildTokenCases() {
     let json = JSON.stringify(obj);
     while (utf8(json).length % 3 !== rem) json += " ";
     return b64url(utf8(json));
-  };
-  const bumpLast = (s) => {
-    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    return s.slice(0, -1) + abc[abc.indexOf(s.at(-1)) + 1];
   };
   await add("header_and_payload_with_trailing_spaces_ok", { token: signSegments(seg(baseHeader(), 1), seg(basePayload(), 1)) });
   await add("header_with_padding", { token: signSegments(`${seg(baseHeader(), 1)}==`, seg(basePayload(), 1)) });
@@ -825,7 +825,6 @@ function buildThumbprintCases() {
 }
 
 // ── 8. Write ──────────────────────────────────────────────────────────────────
-const pkgVersion = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules", name, "package.json"), "utf8")).version;
 (async () => {
   const keys = {
     p256: Object.fromEntries(
@@ -844,8 +843,6 @@ const pkgVersion = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, "node_mo
       api_url: API,
       service_did: SVC,
       user_did: DID,
-      noble_curves: pkgVersion("@noble/curves"),
-      noble_hashes: pkgVersion("@noble/hashes"),
     },
     keys,
     canonical: await buildCanonical(),

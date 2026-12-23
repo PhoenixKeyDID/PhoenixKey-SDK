@@ -74,7 +74,7 @@ jobs:
             echo "OK: $f"
           done
 
-      # Vectơ của bản Python sinh từ chính bản dựng TypeScript ở trên: lệch
+      # Vectơ của bản Python sinh từ `src/` (generate.cjs tự biên dịch): lệch
       # nghĩa là hai SDK trả kết quả khác nhau cho cùng một đầu vào.
       - name: Soát vectơ chung khớp bản TypeScript
         if: matrix.node == '22'
@@ -87,6 +87,8 @@ jobs:
         if: matrix.node == '22'
         run: |
           set -eu
+          python3 --version
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Cần Python >= 3.10 (requires-python)"; exit 1; }
           python3 -m venv "$RUNNER_TEMP/pyvenv"
           "$RUNNER_TEMP/pyvenv/bin/pip" -q install './python[test]'
           cd python

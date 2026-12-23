@@ -213,8 +213,8 @@ describe("AppTokenVerifier — verify() only trusts claims after signature check
   });
 
   it.each([
-    ["unpinned", () => new AppTokenVerifier()],
-    ["pinned", () => new AppTokenVerifier({ pinnedJwkThumbprints: [ed25519JwkThumbprint(jwksResponse(publicKey).keys[0])] })],
+    ["without pins", () => new AppTokenVerifier()],
+    ["with pins configured", () => new AppTokenVerifier({ pinnedJwkThumbprints: [ed25519JwkThumbprint(jwksResponse(publicKey).keys[0])] })],
   ])("reports a runtime without base64 as such, not as a bad token (%s)", async (_name, make) => {
     mockFetchOnce(jwksResponse(publicKey));
     const token = makeSignedToken(privateKey);
@@ -230,6 +230,22 @@ describe("AppTokenVerifier — verify() only trusts claims after signature check
     }
     expect(error).toBeInstanceOf(PhoenixKeyError);
     expect(error).toMatchObject({ code: "base64_unavailable" });
+  });
+
+  it("reports missing btoa from ed25519JwkThumbprint even when atob exists", () => {
+    const jwk = jwksResponse(publicKey).keys[0];
+    const g = globalThis as Record<string, unknown>;
+    const saved = { btoa: g.btoa, Buffer: g.Buffer };
+    let error: unknown;
+    try {
+      Object.assign(g, { btoa: undefined, Buffer: undefined });
+      ed25519JwkThumbprint(jwk);
+    } catch (e) {
+      error = e;
+    } finally {
+      Object.assign(g, saved);
+    }
+    expect(error).toMatchObject({ code: "base64_unavailable", message: expect.stringContaining("btoa") });
   });
 
   // ── Gate 3: the audience check cannot be skipped by forgetting an argument.
