@@ -633,6 +633,7 @@ async function buildTokenCases() {
   await add("kid_unknown", { header: baseHeader("nope") });
   await add("kid_missing", { header: { alg: "EdDSA", typ: "JWT" } });
   await add("kid_empty_string", { header: { alg: "EdDSA", typ: "JWT", kid: "" } });
+  await add("kid_is_a_number", { header: baseHeader(7), jwks: jwksOk([{ ...srvK1.jwk("k1"), kid: 7 }]) });
   await add("alg_none", { header: { alg: "none", typ: "JWT", kid: "k1" } });
   await add("alg_hs256", { header: { alg: "HS256", typ: "JWT", kid: "k1" } });
   await add("alg_lowercase_eddsa", { header: { alg: "eddsa", typ: "JWT", kid: "k1" } });
@@ -651,6 +652,14 @@ async function buildTokenCases() {
   await add("jwks_wrong_kty", { jwks: jwksOk([{ ...srvK1.jwk("k1"), kty: "RSA" }]) });
   await add("jwks_wrong_crv", { jwks: jwksOk([{ ...srvK1.jwk("k1"), crv: "P-256" }]) });
   await add("jwks_key_x_wrong_length", { jwks: jwksOk([{ ...srvK1.jwk("k1"), x: b64url(srvK1.pub.slice(0, 31)) }]) });
+  await add("jwks_key_x_33_bytes", { jwks: jwksOk([{ ...srvK1.jwk("k1"), x: b64url(new Uint8Array([...srvK1.pub, 0])) }]) });
+  // y = 2 has no matching x on the curve, so 32 bytes are not enough to be a key.
+  await add("jwks_key_x_not_on_curve", { jwks: jwksOk([{ ...srvK1.jwk("k1"), x: b64url(new Uint8Array([2, ...new Uint8Array(31)])) }]) });
+  await add("jwks_null_entry_before_the_right_key", { jwks: jwksOk([null, 7, "k1", srvK1.jwk("k1")]) });
+  await add("jwks_null_entry_before_the_right_key_pinned", {
+    pins: [V.ed25519JwkThumbprint(srvK1.jwk("k1"))],
+    jwks: jwksOk([null, srvK1.jwk("k1")]),
+  });
   await add("jwks_empty_keys", { jwks: jwksOk([]) });
   await add("jwks_404", { jwks: { status: 404, body: "{}" } });
   await add("jwks_500", { jwks: { status: 500, body: "oops" } });
@@ -659,6 +668,24 @@ async function buildTokenCases() {
   await add("malformed_four_segments", { token: "a.b.c.d" });
   await add("malformed_header_not_json", { token: `${b64url(utf8("not json"))}.${b64url(utf8("{}"))}.${b64url(new Uint8Array(64))}` });
   await add("malformed_payload_not_json", { token: `${b64url(utf8(JSON.stringify(baseHeader())))}.${b64url(utf8("{oops"))}.${b64url(new Uint8Array(64))}` });
+  // Signed over the exact bytes given, so only the shape of the segment is at fault.
+  const signedBytes = (headerBytes, payloadBytes) => {
+    const input = `${b64url(headerBytes)}.${b64url(payloadBytes)}`;
+    return `${input}.${b64url(ed25519.sign(utf8(input), srvK1.priv))}`;
+  };
+  const headerBytes = utf8(JSON.stringify(baseHeader()));
+  const payloadBytes = utf8(JSON.stringify(basePayload()));
+  const withBom = (b) => new Uint8Array([0xef, 0xbb, 0xbf, ...b]);
+  for (const [name, text] of [["null", "null"], ["number", "7"], ["array", "[]"], ["string", '"x"']]) {
+    await add(`header_is_json_${name}`, { token: signedBytes(utf8(text), payloadBytes) });
+    await add(`payload_is_json_${name}`, { token: signedBytes(headerBytes, utf8(text)) });
+  }
+  await add("header_with_bom", { token: signedBytes(withBom(headerBytes), payloadBytes) });
+  await add("payload_with_bom", { token: signedBytes(headerBytes, withBom(payloadBytes)) });
+  await add("payload_with_invalid_utf8", {
+    token: signedBytes(headerBytes, new Uint8Array([...utf8('{"sub":"u'), 0xff, ...utf8(`","aud":"${SVC}","exp":${FIXED_NOW + 300}}`)])),
+  });
+  await add("payload_with_replacement_character", { payload: { ...basePayload(), sub: "u\ufffd" } });
   await add("empty_token", { token: "" });
   await add("signature_wrong_length", {
     token: (() => {
