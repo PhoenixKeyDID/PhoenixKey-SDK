@@ -364,7 +364,10 @@ class AppTokenVerifier:
         try:
             if not isinstance(x, str):
                 raise ValueError("missing x")
-            return _b64url_decode(x)
+            pubkey = _b64url_decode(x)
+            if len(pubkey) != 32:
+                raise ValueError("x is not 32 bytes")
+            return pubkey
         except ValueError:
             raise PhoenixKeyError(
                 status=0, code="jwks_key_not_found", message="JWK has no valid 'x' coordinate"

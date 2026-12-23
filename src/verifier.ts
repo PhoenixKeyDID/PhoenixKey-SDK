@@ -808,14 +808,16 @@ export class AppTokenVerifier {
       });
     }
     try {
-      return base64UrlToBytes(key.x);
-    } catch {
-      throw new PhoenixKeyError({
-        status: 0,
-        code: "jwks_key_not_found",
-        message: "JWK has no valid 'x' coordinate",
-      });
+      const pubkey = base64UrlToBytes(key.x);
+      if (pubkey.length === 32) return pubkey;
+    } catch (e) {
+      rethrowIfNoBase64(e);
     }
+    throw new PhoenixKeyError({
+      status: 0,
+      code: "jwks_key_not_found",
+      message: "JWK has no valid 'x' coordinate",
+    });
   }
 
   private async getJwks(): Promise<Jwks> {
@@ -860,22 +862,42 @@ export class AppTokenVerifier {
 function isPinned(key: Jwk, pinned: ReadonlySet<string>): boolean {
   try {
     return pinned.has(ed25519JwkThumbprint(key));
-  } catch {
+  } catch (e) {
+    rethrowIfNoBase64(e);
     // Not an Ed25519 OKP JWK (or malformed): it can never match a pin.
     return false;
   }
 }
 
+const NO_BASE64 = "base64_unavailable";
+
+/** The runtime is missing a decoder: says nothing about the token or the key. */
+function noBase64Error(missing: "atob" | "btoa"): PhoenixKeyError {
+  return new PhoenixKeyError({
+    status: 0,
+    code: NO_BASE64,
+    message: `This runtime has neither ${missing} nor Buffer; add a base64 polyfill`,
+  });
+}
+
+/** Keeps a runtime fault from being reported as a bad token or a bad JWK. */
+function rethrowIfNoBase64(e: unknown): void {
+  if (e instanceof PhoenixKeyError && e.code === NO_BASE64) throw e;
+}
+
 function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  const b64 =
-    typeof btoa === "function"
-      ? btoa(bin)
-      : (globalThis as { Buffer: { from(s: string, enc: string): { toString(enc: string): string } } }).Buffer.from(
-          bin,
-          "binary",
-        ).toString("base64");
+  let b64: string;
+  if (typeof btoa === "function") {
+    b64 = btoa(bin);
+  } else {
+    const NodeBuffer = (
+      globalThis as { Buffer?: { from(s: string, enc: string): { toString(enc: string): string } } }
+    ).Buffer;
+    if (!NodeBuffer) throw noBase64Error("btoa");
+    b64 = NodeBuffer.from(bin, "binary").toString("base64");
+  }
   return b64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
@@ -900,7 +922,8 @@ function splitToken(token: string): {
   try {
     header = JSON.parse(base64UrlToUtf8(headerB64)) as JwtHeader;
     payload = JSON.parse(base64UrlToUtf8(payloadB64)) as Record<string, unknown>;
-  } catch {
+  } catch (e) {
+    rethrowIfNoBase64(e);
     throw new PhoenixKeyError({
       status: 0,
       code: "malformed_token",
@@ -911,8 +934,10 @@ function splitToken(token: string): {
   let signature: Uint8Array;
   try {
     signature = base64UrlToBytes(sigB64);
-  } catch {
-    // atob() throws a DOMException; callers only handle PhoenixKeyError.
+  } catch (e) {
+    rethrowIfNoBase64(e);
+    // Not decodable, or decodable but not the canonical spelling: callers only
+    // handle PhoenixKeyError, so neither may leave here as anything else.
     throw new PhoenixKeyError({
       status: 0,
       code: "malformed_token",
@@ -954,7 +979,7 @@ function decodeBase64Url(b64url: string): Uint8Array {
   }
   const NodeBuffer = (globalThis as { Buffer?: { from(s: string, enc: string): Uint8Array } }).Buffer;
   if (!NodeBuffer) {
-    throw new Error("base64UrlToBytes: no atob or Buffer available");
+    throw noBase64Error("atob");
   }
   return new Uint8Array(NodeBuffer.from(padded, "base64"));
 }
