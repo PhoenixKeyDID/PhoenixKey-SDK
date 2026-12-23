@@ -750,7 +750,7 @@ export class AppTokenVerifier {
     };
   }
 
-  private async resolvePubkey(kid: string | undefined): Promise<Uint8Array> {
+  private async resolvePubkey(kid: unknown): Promise<Uint8Array> {
     const jwks = await this.getJwks();
     if (this.pinned === null && !this.warnedUnpinned) {
       this.warnedUnpinned = true;
@@ -767,21 +767,23 @@ export class AppTokenVerifier {
     // key and the two behaviours coincide; the first signing-key rotation
     // puts a second key in that array and they stop coinciding, silently.
     // Every token this verifier accepts (alg=EdDSA) is minted with a `kid`.
-    if (!kid) {
+    if (typeof kid !== "string" || kid === "") {
       throw new PhoenixKeyError({
         status: 0,
         code: "jwks_key_not_found",
         message: "app_token header is missing kid — cannot select a JWKS key",
       });
     }
-    let candidates = jwks.keys;
+    // An entry that is not an object can never be selected; reading it would throw.
+    const keys = jwks.keys.filter(isJsonObject) as unknown as Jwk[];
+    let candidates = keys;
     if (this.pinned !== null) {
       const pinned = this.pinned;
       // Filter BEFORE selecting by kid, so a duplicate kid planted ahead of
       // the real key cannot shadow it, and a key that is not pinned is never
       // a candidate at all.
-      candidates = jwks.keys.filter((k) => isPinned(k, pinned));
-      if (!candidates.some((k) => k.kid === kid) && jwks.keys.some((k) => k.kid === kid)) {
+      candidates = keys.filter((k) => isPinned(k, pinned));
+      if (!candidates.some((k) => k.kid === kid) && keys.some((k) => k.kid === kid)) {
         throw new PhoenixKeyError({
           status: 0,
           code: "jwks_key_not_pinned",
@@ -797,7 +799,7 @@ export class AppTokenVerifier {
       throw new PhoenixKeyError({
         status: 0,
         code: "jwks_key_not_found",
-        message: `No JWKS key found for kid=${kid ?? "(none)"}`,
+        message: `No JWKS key found for kid=${kid}`,
       });
     }
     if (key.kty !== "OKP" || key.crv !== "Ed25519") {
@@ -872,11 +874,11 @@ function isPinned(key: Jwk, pinned: ReadonlySet<string>): boolean {
 const NO_BASE64 = "base64_unavailable";
 
 /** The runtime is missing a decoder: says nothing about the token or the key. */
-function noBase64Error(missing: "atob" | "btoa"): PhoenixKeyError {
+function noBase64Error(): PhoenixKeyError {
   return new PhoenixKeyError({
     status: 0,
     code: NO_BASE64,
-    message: `This runtime has neither ${missing} nor Buffer; add a base64 polyfill`,
+    message: `This runtime has neither atob/btoa nor Buffer; add a base64 polyfill that defines both atob and btoa`,
   });
 }
 
@@ -895,10 +897,14 @@ function bytesToBase64Url(bytes: Uint8Array): string {
     const NodeBuffer = (
       globalThis as { Buffer?: { from(s: string, enc: string): { toString(enc: string): string } } }
     ).Buffer;
-    if (!NodeBuffer) throw noBase64Error("btoa");
+    if (!NodeBuffer) throw noBase64Error();
     b64 = NodeBuffer.from(bin, "binary").toString("base64");
   }
   return b64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function isJsonObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 function splitToken(token: string): {
@@ -917,17 +923,25 @@ function splitToken(token: string): {
   }
   const [headerB64, payloadB64, sigB64] = parts;
 
-  let header: JwtHeader;
-  let payload: Record<string, unknown>;
+  let header: unknown;
+  let payload: unknown;
   try {
-    header = JSON.parse(base64UrlToUtf8(headerB64)) as JwtHeader;
-    payload = JSON.parse(base64UrlToUtf8(payloadB64)) as Record<string, unknown>;
+    header = JSON.parse(base64UrlToUtf8(headerB64));
+    payload = JSON.parse(base64UrlToUtf8(payloadB64));
   } catch (e) {
     rethrowIfNoBase64(e);
     throw new PhoenixKeyError({
       status: 0,
       code: "malformed_token",
       message: "app_token header/payload is not valid JSON",
+    });
+  }
+  // `null` is valid JSON, and reading a field of it throws a bare TypeError.
+  if (!isJsonObject(header) || !isJsonObject(payload)) {
+    throw new PhoenixKeyError({
+      status: 0,
+      code: "malformed_token",
+      message: "app_token header and payload must be JSON objects",
     });
   }
 
@@ -946,7 +960,7 @@ function splitToken(token: string): {
   }
 
   return {
-    header,
+    header: header as unknown as JwtHeader,
     payload,
     // JWS signing input is the exact ASCII bytes of `${header}.${payload}`
     // BEFORE any decoding — not a re-serialization of the parsed JSON.
@@ -979,11 +993,23 @@ function decodeBase64Url(b64url: string): Uint8Array {
   }
   const NodeBuffer = (globalThis as { Buffer?: { from(s: string, enc: string): Uint8Array } }).Buffer;
   if (!NodeBuffer) {
-    throw noBase64Error("atob");
+    throw noBase64Error();
   }
   return new Uint8Array(NodeBuffer.from(padded, "base64"));
 }
 
+/**
+ * Strict UTF-8: throws on an invalid sequence and on a leading BOM, both of which
+ * a default `TextDecoder` changes silently. Compares a round trip instead of
+ * passing `fatal`/`ignoreBOM`, because some React Native polyfills reject those
+ * options, and that would make every token look malformed.
+ */
 function base64UrlToUtf8(b64url: string): string {
-  return new TextDecoder().decode(base64UrlToBytes(b64url));
+  const bytes = base64UrlToBytes(b64url);
+  const text = new TextDecoder().decode(bytes);
+  const again = new TextEncoder().encode(text);
+  if (again.length !== bytes.length || again.some((b, i) => b !== bytes[i])) {
+    throw new Error("not valid UTF-8");
+  }
+  return text;
 }

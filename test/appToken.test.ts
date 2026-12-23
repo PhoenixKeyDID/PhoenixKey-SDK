@@ -232,6 +232,39 @@ describe("AppTokenVerifier — verify() only trusts claims after signature check
     expect(error).toMatchObject({ code: "base64_unavailable" });
   });
 
+  it.each([
+    ["without pins", false],
+    ["with pins configured", true],
+  ])("reports base64 disappearing after the header was decoded (%s)", async (_name, pinnedMode) => {
+    const token = makeSignedToken(privateKey);
+    const jwks = jwksResponse(publicKey);
+    const verifier = new AppTokenVerifier(
+      pinnedMode ? { pinnedJwkThumbprints: [ed25519JwkThumbprint(jwks.keys[0])] } : {},
+    );
+    const g = globalThis as Record<string, unknown>;
+    const saved = { atob: g.atob, btoa: g.btoa, Buffer: g.Buffer };
+    jest.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      Object.assign(g, { atob: undefined, btoa: undefined, Buffer: undefined });
+      return { ok: true, status: 200, json: async () => jwks } as unknown as Response;
+    });
+    let error: unknown;
+    try {
+      error = await verifier.verify(token, AUD).catch((e: unknown) => e);
+    } finally {
+      Object.assign(g, saved);
+    }
+    expect(error).toMatchObject({ code: "base64_unavailable" });
+  });
+
+  it("reports a null header as malformed_token, before any fetch", async () => {
+    const fetchSpy = mockFetchOnce(jwksResponse(publicKey));
+    const [, p, s] = makeSignedToken(privateKey).split(".");
+    const err = await new AppTokenVerifier().verify(`${base64Url("null")}.${p}.${s}`, AUD).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PhoenixKeyError);
+    expect(err).toMatchObject({ code: "malformed_token", status: 0 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("reports missing btoa from ed25519JwkThumbprint even when atob exists", () => {
     const jwk = jwksResponse(publicKey).keys[0];
     const g = globalThis as Record<string, unknown>;
