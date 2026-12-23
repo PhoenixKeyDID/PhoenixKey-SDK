@@ -1803,7 +1803,7 @@
         "claims": {
           "iss": "https://api.example.test",
           "sub": "did:phoenix:aaaaaaaaaaaaa:0000000000000000000000000000000000000000000000000000000000000000",
-          "aud": "did:phoenix:svc:other",
+          "aud": "did:phoenix:svc:orilife",
           "iat": 1759999990,
           "exp": 1760000300,
           "nonce": "n-1",
@@ -2970,9 +2970,9 @@
       "expected": {
         "ok": false,
         "error": {
-          "name": "InvalidCharacterError",
-          "code": 5,
-          "status": null
+          "name": "PhoenixKeyError",
+          "code": "malformed_token",
+          "status": 0
         }
       }
     },

@@ -735,7 +735,8 @@ export class AppTokenVerifier {
     return {
       iss: typeof payload.iss === "string" ? payload.iss : "",
       sub: typeof payload.sub === "string" ? payload.sub : "",
-      aud: typeof audValues[0] === "string" ? audValues[0] : "",
+      // The audience that was checked, not whichever one the issuer listed first.
+      aud: expectedAud ?? (typeof audValues[0] === "string" ? audValues[0] : ""),
       iat: typeof payload.iat === "number" ? payload.iat : 0,
       exp,
       nonce: typeof payload.nonce === "string" ? payload.nonce : undefined,
@@ -899,13 +900,25 @@ function splitToken(token: string): {
     });
   }
 
+  let signature: Uint8Array;
+  try {
+    signature = base64UrlToBytes(sigB64);
+  } catch {
+    // atob() throws a DOMException; callers only handle PhoenixKeyError.
+    throw new PhoenixKeyError({
+      status: 0,
+      code: "malformed_token",
+      message: "app_token signature segment is not valid base64url",
+    });
+  }
+
   return {
     header,
     payload,
     // JWS signing input is the exact ASCII bytes of `${header}.${payload}`
     // BEFORE any decoding — not a re-serialization of the parsed JSON.
     signingInput: new TextEncoder().encode(`${headerB64}.${payloadB64}`),
-    signature: base64UrlToBytes(sigB64),
+    signature,
   };
 }
 

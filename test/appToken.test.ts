@@ -173,6 +173,25 @@ describe("AppTokenVerifier — verify() only trusts claims after signature check
     });
   });
 
+  it("returns the audience that matched when aud is an array", async () => {
+    mockFetchOnce(jwksResponse(publicKey));
+    const token = makeSignedToken(privateKey, {
+      payload: { aud: ["did:phoenix:svc:other", "did:phoenix:svc:orilife"] },
+    });
+    const verifier = new AppTokenVerifier();
+    const claims = await verifier.verify(token, "did:phoenix:svc:orilife");
+    expect(claims.aud).toBe("did:phoenix:svc:orilife");
+  });
+
+  it("reports an undecodable signature segment as malformed_token, not a raw DOMException", async () => {
+    mockFetchOnce(jwksResponse(publicKey));
+    const [h, p] = makeSignedToken(privateKey).split(".");
+    const verifier = new AppTokenVerifier();
+    const err = await verifier.verify(`${h}.${p}.!!!`, "did:phoenix:svc:orilife").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PhoenixKeyError);
+    expect(err).toMatchObject({ code: "malformed_token", status: 0 });
+  });
+
   // ── Gate 3: the audience check cannot be skipped by forgetting an argument.
   // Every test above had to be edited to pass AUD when this gate landed — the
   // old signature let twelve of this repo's own tests run with the gate off

@@ -2,6 +2,13 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
+## Chưa phát hành
+
+### Sửa
+
+- `AppTokenVerifier` (TypeScript): đoạn chữ ký không giải được base64url nay ném `PhoenixKeyError` mã `malformed_token`; trước đây `DOMException` của `atob` lọt ra ngoài, bên bắt lỗi theo `PhoenixKeyError` không bắt được. Bản Python vốn đã trả mã này.
+- `AppTokenVerifier.verify()` (TypeScript và Python): khi `aud` là mảng, `claims.aud` nay là đúng audience đã khớp với `expectedAud`; trước đây luôn là phần tử đầu, có thể là dịch vụ khác. `verifyWithoutAudience()` không đổi: trả phần tử đầu, chưa kiểm.
+
 ## 0.10.0
 
 ### Sửa

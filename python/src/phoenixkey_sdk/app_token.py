@@ -56,7 +56,8 @@ def key_role_at_least(role: KeyRole, minimum: KeyRole) -> bool:
 class AppTokenClaims:
     iss: str
     sub: str
-    #: The ServiceDID the token was minted for (a 1-element ``aud`` array is normalised to a string).
+    #: ``verify()``: the ``expected_aud`` that matched. ``verify_without_audience()``: the first ``aud``
+    #: entry, unchecked.
     aud: str
     iat: float
     exp: float
@@ -297,7 +298,8 @@ class AppTokenVerifier:
         return AppTokenClaims(
             iss=s("iss"),
             sub=s("sub"),
-            aud=aud_values[0] if aud_values and isinstance(aud_values[0], str) else "",
+            # The audience that was checked, not whichever one the issuer listed first.
+            aud=expected_aud or (aud_values[0] if aud_values and isinstance(aud_values[0], str) else ""),
             iat=iat if _is_number(iat) else 0,
             exp=exp,
             nonce=opt_s("nonce"),
