@@ -1,0 +1,65 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+import { AppTokenVerifier } from "../src/verifier";
+import { PhoenixKeyError } from "../src/types";
+
+// Replays the shared app_token vectors against `src/`, so `npm test` alone notices
+// a changed outcome; CI also regenerates the file and compares it byte for byte.
+
+interface AppTokenCase {
+  name: string;
+  now: number;
+  token: string;
+  mode: string;
+  expected_aud: string | null;
+  pinned_thumbprints: string[] | null;
+  warnings_emitted: number;
+  jwks_response: { status: number; body: string };
+  exchanges: { url: string }[];
+  expected:
+    | { ok: true; claims: Record<string, unknown> }
+    | { ok: false; error: { name: string; code: string; status: number } };
+}
+
+const vectors = JSON.parse(
+  readFileSync(join(__dirname, "../python/tests/vectors/vectors.json"), "utf8"),
+) as { meta: { api_url: string }; app_token: AppTokenCase[] };
+
+describe("AppTokenVerifier — shared vectors", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("has cases to replay", () => {
+    expect(vectors.app_token.length).toBeGreaterThanOrEqual(100);
+  });
+
+  it.each(vectors.app_token.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+    jest.spyOn(Date, "now").mockReturnValue(c.now * 1000);
+    const urls: string[] = [];
+    jest.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      urls.push(String(input));
+      return new Response(c.jwks_response.body, { status: c.jwks_response.status });
+    });
+    const warnings: string[] = [];
+
+    let outcome: unknown;
+    try {
+      const verifier = new AppTokenVerifier({
+        phoenixkeyApiUrl: vectors.meta.api_url,
+        onWarning: (m) => warnings.push(m),
+        ...(c.pinned_thumbprints === null ? {} : { pinnedJwkThumbprints: c.pinned_thumbprints }),
+      });
+      const claims =
+        c.mode === "verify"
+          ? await verifier.verify(c.token, c.expected_aud as string)
+          : await verifier.verifyWithoutAudience(c.token);
+      outcome = { ok: true, claims: JSON.parse(JSON.stringify(claims)) };
+    } catch (e) {
+      const err = e as PhoenixKeyError;
+      outcome = { ok: false, error: { name: err.name, code: err.code ?? null, status: err.status ?? null } };
+    }
+
+    expect(outcome).toEqual(c.expected);
+    expect(urls).toEqual(c.exchanges.map((x) => x.url));
+    expect(warnings).toHaveLength(c.warnings_emitted);
+  });
+});

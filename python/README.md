@@ -220,6 +220,9 @@ of raising.
   `undefined` (omitted) from `null` (error); and the one-time warning goes to
   `warnings.warn` (`UserWarning`) instead of `console.warn`. `on_warning` is the same hook as
   `onWarning`.
+* A JWKS body that starts with a BOM or holds invalid UTF-8 is `jwks_fetch_failed` here.
+  TypeScript reads it with `Response.json()`, which drops the BOM and turns broken bytes into
+  U+FFFD. No key gets through because of that: `x` must still be strict base64url.
 * The detail text of `resolve_failed: ...` (network errors, unparseable JSON) differs by
   runtime. The prefix and the error `code` are the same.
 * Ed25519 uses OpenSSL (RFC 8032). The TypeScript library accepts a few non-canonical
