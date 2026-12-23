@@ -693,6 +693,21 @@ async function buildTokenCases() {
     const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     return s.slice(0, -1) + abc[abc.indexOf(s.at(-1)) + 1];
   });
+  // Signed over the respelled segment, so the spelling is the only fault.
+  const signSegments = (h, p) => `${h}.${p}.${b64url(ed25519.sign(utf8(`${h}.${p}`), srvK1.priv))}`;
+  const seg = (obj, rem) => {
+    // Trailing spaces are legal JSON; pad until the segment has the wanted length mod 3.
+    let json = JSON.stringify(obj);
+    while (utf8(json).length % 3 !== rem) json += " ";
+    return b64url(utf8(json));
+  };
+  const bumpLast = (s) => {
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    return s.slice(0, -1) + abc[abc.indexOf(s.at(-1)) + 1];
+  };
+  await add("header_and_payload_with_trailing_spaces_ok", { token: signSegments(seg(baseHeader(), 1), seg(basePayload(), 1)) });
+  await add("header_with_padding", { token: signSegments(`${seg(baseHeader(), 1)}==`, seg(basePayload(), 1)) });
+  await add("payload_nonzero_trailing_bits", { token: signSegments(seg(baseHeader(), 1), bumpLast(seg(basePayload(), 1))) });
   await add("jwks_x_with_padding", { jwks: jwksOk([srvK1.jwk("k1", { x: `${b64url(srvK1.pub)}=` })]) });
   await add("without_audience_mode_array_returns_first", {
     mode: "no-aud",

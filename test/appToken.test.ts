@@ -1,5 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519";
-import { AppTokenVerifier } from "../src/verifier";
+import { AppTokenVerifier, ed25519JwkThumbprint } from "../src/verifier";
 import { PhoenixKeyError } from "../src/types";
 
 const KID = "phoenixkey-ed25519-1";
@@ -203,6 +203,33 @@ describe("AppTokenVerifier — verify() only trusts claims after signature check
     await expect(verifier.verify(`${h}.${p}.${respell(sig)}`, AUD)).rejects.toMatchObject({
       code: "malformed_token",
     });
+  });
+
+  it("REJECTS a JWK whose x is not 32 bytes as a bad key, not a bad signature", async () => {
+    mockFetchOnce(jwksResponse(publicKey.slice(0, 31)));
+    await expect(new AppTokenVerifier().verify(makeSignedToken(privateKey), AUD)).rejects.toMatchObject({
+      code: "jwks_key_not_found",
+    });
+  });
+
+  it.each([
+    ["unpinned", () => new AppTokenVerifier()],
+    ["pinned", () => new AppTokenVerifier({ pinnedJwkThumbprints: [ed25519JwkThumbprint(jwksResponse(publicKey).keys[0])] })],
+  ])("reports a runtime without base64 as such, not as a bad token (%s)", async (_name, make) => {
+    mockFetchOnce(jwksResponse(publicKey));
+    const token = makeSignedToken(privateKey);
+    const verifier = make();
+    const g = globalThis as Record<string, unknown>;
+    const saved = { atob: g.atob, btoa: g.btoa, Buffer: g.Buffer };
+    let error: unknown;
+    try {
+      Object.assign(g, { atob: undefined, btoa: undefined, Buffer: undefined });
+      error = await verifier.verify(token, AUD).catch((e: unknown) => e);
+    } finally {
+      Object.assign(g, saved);
+    }
+    expect(error).toBeInstanceOf(PhoenixKeyError);
+    expect(error).toMatchObject({ code: "base64_unavailable" });
   });
 
   // ── Gate 3: the audience check cannot be skipped by forgetting an argument.
