@@ -126,6 +126,8 @@ export class AuthModule {
     const sendOrigin = origin !== undefined && typeof window === "undefined";
     return this.fetch<LoginSessionInit>("/auth/session/init", {
       method: "POST",
+      // `init` đặt cookie ràng phiên với trình duyệt; `status` và `stream` phải gửi lại nó (thiếu ⟹ 1416).
+      credentials: "include",
       ...(sendOrigin ? { headers: { Origin: origin } } : {}),
     });
   }
@@ -208,6 +210,7 @@ export class AuthModule {
     return new ResilientSSE<LoginSessionStatus>(
       {
         url: `/auth/session/${sessionId}/stream`,
+        credentials: "include",
         token: tempToken,
         sseBaseUrl: this.sseBaseUrl,
         ...sseOpts,
@@ -243,6 +246,7 @@ export class AuthModule {
   ): Promise<LoginSessionStatus> {
     return this.fetch<LoginSessionStatus>(`/auth/session/${sessionId}/status`, {
       method: "GET",
+      credentials: "include",
       bearerToken: tempToken,
     } as FetchOptions);
   }

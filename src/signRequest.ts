@@ -153,6 +153,7 @@ export class SignRequestModule {
     return new ResilientSSE<SignSseData>(
       {
         url: `/auth/session/${sessionId}/stream`,
+        credentials: "include",
         token: sessionToken,
         sseBaseUrl: this.sseBaseUrl,
         ...sseOpts,

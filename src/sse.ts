@@ -35,6 +35,8 @@ export type SseOptions = {
   /** Bearer token for Authorization header (use `temp_token` from initSession). */
   token?: string;
   sseBaseUrl: string;
+  /** Passed to `fetch`. Session streams need `"include"` so the browser sends the binding cookie. */
+  credentials?: RequestCredentials;
   /** @default 1000 */
   initialDelayMs?: number;
   /** @default 30000 */
@@ -64,7 +66,7 @@ export class ResilientSSE<T = unknown> {
     this.controller?.abort();
     this.controller = new AbortController();
 
-    const { url, token, sseBaseUrl } = this.opts;
+    const { url, token, sseBaseUrl, credentials } = this.opts;
     const base = sseBaseUrl.replace(/\/+$/, "");
     const normalizedPath = url.startsWith("/") ? url : `/${url}`;
     const fullUrl = /^https?:\/\//.test(url) ? url : `${base}${normalizedPath}`;
@@ -76,6 +78,7 @@ export class ResilientSSE<T = unknown> {
       await fetchEventSource(fullUrl, {
         signal: this.controller.signal,
         headers,
+        credentials,
         openWhenHidden: true,
 
         onopen: async (response) => {
