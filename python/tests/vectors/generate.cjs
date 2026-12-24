@@ -605,6 +605,11 @@ async function buildTokenCases() {
   await add("key_role_unknown_becomes_viewer", { payload: { ...basePayload(), key_role: "superadmin" } });
   await add("key_role_case_and_space_normalised", { payload: { ...basePayload(), key_role: "  OWNER " } });
   await add("key_role_manager", { payload: { ...basePayload(), key_role: "manager" } });
+  // The claims the server sets on every app_token it mints (JwtServiceImpl#buildAppToken): jti, subject_type, scope.
+  await add("server_claims_jti_subject_type_scope", {
+    payload: { ...basePayload(), jti: "0b6f0c52-3f4e-4a51-9d7e-2c1a8f5e9b10", subject_type: "person", scope: "lampnet.read lampnet.write" },
+  });
+  await add("server_claims_not_strings_are_dropped", { payload: { ...basePayload(), jti: 7, subject_type: ["person"], scope: null } });
   await add("key_role_not_a_string", { payload: { ...basePayload(), key_role: 7 } });
   await add("float_iat_and_exp", { payload: { ...basePayload(), iat: 1759999990.5, exp: FIXED_NOW + 300.25 } });
   await add("aud_mismatch", { payload: { ...basePayload(), aud: "did:phoenix:svc:other" } });

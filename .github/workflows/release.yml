@@ -1,0 +1,113 @@
+name: Release
+
+# Pushing a tag `v<version>` (equal to `version` in package.json) publishes a
+# GitHub Release anyone can download without a token: the npm package as a
+# tarball installable by URL, a self-contained browser module, checksums and
+# the browser module's SRI value. See README "Install".
+#
+# Publishing to the public npm registry is a second, optional job. It runs only
+# when the repository has an `NPM_TOKEN` secret (an npm automation token with
+# publish rights on the `@phoenixkeydid` scope at registry.npmjs.org). Without
+# that secret it reports "skipped" and the release above is unaffected.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  github-release:
+    # Same runner as CI. Only tags pushed to this repository trigger this; forks cannot.
+    runs-on: [self-hosted, tiger, isolated]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Tag matches package.json version
+        run: |
+          set -eu
+          want="v$(node -p 'require("./package.json").version')"
+          test "$GITHUB_REF_NAME" = "$want" || { echo "tag $GITHUB_REF_NAME != package.json $want"; exit 1; }
+
+      # Same install as ci.yml (no lockfile in git; empty NPM_TOKEN on purpose).
+      - name: Install
+        run: npm install --no-audit --no-fund
+        env:
+          NPM_TOKEN: ""
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Release assets
+        run: bash scripts/release-assets.sh
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          command -v gh >/dev/null || { echo "gh CLI not found on this runner"; exit 1; }
+          {
+            echo "Install without a token:"
+            echo
+            echo '```bash'
+            echo "npm install https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/phoenixkey-sdk.tgz"
+            echo '```'
+            echo
+            echo "Browser module SRI: \`$(cat release/integrity.txt)\`"
+            echo
+            echo "Changes: see CHANGELOG.md at this tag."
+          } > release/notes.md
+          gh release create "$GITHUB_REF_NAME" \
+            release/phoenixkey-sdk.tgz \
+            release/phoenixkey-sdk.browser.mjs \
+            release/SHA256SUMS \
+            release/integrity.txt \
+            --title "$GITHUB_REF_NAME" --notes-file release/notes.md --verify-tag
+
+  npm-public:
+    needs: github-release
+    runs-on: [self-hosted, tiger, isolated]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publish to registry.npmjs.org (only with an NPM_TOKEN secret)
+        env:
+          NPM_PUBLIC_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ""
+        run: |
+          set -eu
+          if [ -z "$NPM_PUBLIC_TOKEN" ]; then
+            echo "skipped: no NPM_TOKEN secret in this repository"
+            exit 0
+          fi
+          npm install --no-audit --no-fund
+          npm run build
+          # The repository .npmrc sends the @phoenixkeydid scope to GitHub
+          # Packages; the command-line flag below wins over it. The token goes
+          # through a user config file, not the command line.
+          printf '//registry.npmjs.org/:_authToken=${NPM_PUBLIC_TOKEN}\n' > "$RUNNER_TEMP/npmrc-public"
+          npm publish --access public \
+            --userconfig "$RUNNER_TEMP/npmrc-public" \
+            "--@phoenixkeydid:registry=https://registry.npmjs.org/"
+          rm -f "$RUNNER_TEMP/npmrc-public"

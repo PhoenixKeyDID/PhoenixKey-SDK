@@ -4,6 +4,12 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ## Chưa phát hành
 
+### Thêm
+
+- Cài không cần token: mỗi bản phát hành trên GitHub Releases mang gói npm dạng tarball (`phoenixkey-sdk.tgz`, cài bằng `npm install <địa chỉ>`), một ES module tự đủ cho trình duyệt (`phoenixkey-sdk.browser.mjs`), `SHA256SUMS` và giá trị SRI của module đó (`integrity.txt`). Workflow `.github/workflows/release.yml` chạy khi đẩy thẻ `v<version>` trùng `package.json`; các tệp dựng bằng `scripts/release-assets.sh`. Đăng lên registry npm công khai là job riêng, chỉ chạy khi kho có secret `NPM_TOKEN`.
+- `AppTokenVerifier` (TypeScript và Python) trả thêm `jti`, `subject_type` và `scope` khi token mang chúng (chuỗi; kiểu khác bị bỏ). Không đổi phép kiểm nào. Máy chủ đặt `jti` và `subject_type` trên mọi `app_token`; bên tích hợp dùng `jti` để từ chối dùng lại một token trong hạn của nó.
+- README: mục "Sign in with PhoenixKey in 5 minutes" (khai ServiceDID và origin, nút, trang callback, kiểm `app_token` phía máy chủ kèm bảng claim).
+
 ### Sửa
 
 - `AuthModule.initSession()`, `getStatus()` và `openStream()` nay gọi với `credentials: "include"`. Máy chủ ràng phiên do trình duyệt mở với cookie `pk_session_binding` đặt ở `init`; API ở origin khác nên thiếu tuỳ chọn này thì trình duyệt không lưu và không gửi cookie, `status` và `stream` nhận 403 mã `1416`, và trang không bao giờ biết người dùng đã duyệt. Trang đăng nhập bằng QR riêng qua SDK cần nâng lên bản có thay đổi này. Các lời gọi khác không gửi cookie. Thay đổi này chỉ có tác dụng trong trình duyệt; máy chủ Node mở phiên với `origin` vẫn phải tự chuyển cookie (xem `INTEGRATION.md`). Mã `1416` và `1417` nay có tên trong `PhoenixKeyError.code`: `session_browser_binding_missing` và `session_browser_binding_mismatch` (trước là `http_403`).

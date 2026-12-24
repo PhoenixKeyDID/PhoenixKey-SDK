@@ -444,6 +444,20 @@ export type AppTokenClaims = {
   /** `authorized_keys.id` of the device key that opened the underlying session, if present. */
   key_id?: string;
   key_role: KeyRole;
+  /**
+   * Unique id of this token (`jti`, a random UUID per token). Use it to refuse
+   * a replay of the same token inside its lifetime (at most 15 minutes).
+   * Absent only on a token that did not carry one; the server sets it on every
+   * `app_token` it mints today.
+   */
+  jti?: string;
+  /**
+   * Kind of identity behind `sub` (`person`, `org`, `service`, …), signed by
+   * the server from its own record of the DID, never taken from the caller.
+   */
+  subject_type?: string;
+  /** Space-separated permissions granted to your `aud`, when the server has any configured for it. */
+  scope?: string;
 };
 
 export type AppTokenVerifierConfig = {
@@ -747,6 +761,9 @@ export class AppTokenVerifier {
       key_role: keyRoleFromClaim(
         typeof payload.key_role === "string" ? payload.key_role : undefined,
       ),
+      jti: typeof payload.jti === "string" ? payload.jti : undefined,
+      subject_type: typeof payload.subject_type === "string" ? payload.subject_type : undefined,
+      scope: typeof payload.scope === "string" ? payload.scope : undefined,
     };
   }
 

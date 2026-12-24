@@ -66,6 +66,12 @@ class AppTokenClaims:
     key_id: str | None
     #: Already normalised by :func:`key_role_from_claim` (unknown/absent -> ``"viewer"``).
     key_role: KeyRole
+    #: Unique id of this token (``jti``, a random UUID per token): refuse a replay inside its lifetime.
+    jti: str | None = None
+    #: Kind of identity behind ``sub`` (``person``, ``org``, ``service`` ...), signed by the server.
+    subject_type: str | None = None
+    #: Space-separated permissions granted to your ``aud``, when the server has any configured for it.
+    scope: str | None = None
 
 
 def _is_number(x: object) -> bool:
@@ -311,6 +317,9 @@ class AppTokenVerifier:
             nonce=opt_s("nonce"),
             key_id=opt_s("key_id"),
             key_role=key_role_from_claim(payload.get("key_role")),
+            jti=opt_s("jti"),
+            subject_type=opt_s("subject_type"),
+            scope=opt_s("scope"),
         )
 
     def _resolve_pubkey(self, kid: object) -> bytes:

@@ -53,6 +53,9 @@ def test_app_token_matches_typescript(case):
         assert claims.nonce == want.get("nonce")
         assert claims.key_id == want.get("key_id")
         assert claims.key_role == want["key_role"]
+        assert claims.jti == want.get("jti")
+        assert claims.subject_type == want.get("subject_type")
+        assert claims.scope == want.get("scope")
     else:
         with pytest.raises(PhoenixKeyError) as ei:
             run()

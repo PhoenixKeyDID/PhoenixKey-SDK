@@ -6,16 +6,177 @@ Identity & auth SDK for the **MagicLamp / Aladin** ecosystem. Sign in with **fin
 
 ## Install
 
+No account and no token needed. Every release on
+[GitHub Releases](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases) carries
+the same package `npm publish` would upload, as a tarball any package manager
+installs from its address:
+
+```bash
+# pin the version you tested (recommended)
+npm install https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases/download/v<version>/phoenixkey-sdk.tgz
+
+# or always the newest release
+npm install https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases/latest/download/phoenixkey-sdk.tgz
+```
+
+The package name stays `@phoenixkeydid/phoenixkey-sdk`, so imports are the same
+as from a registry, and your lockfile records the tarball's `integrity`. `pnpm
+add`, `yarn add` and `bun add` take the same address. The QR-code login in
+Steps 1–2 further down also needs `npm install qrcode`.
+
+Each release also has:
+
+| Asset | What it is |
+|---|---|
+| `phoenixkey-sdk.tgz` | The npm package: CommonJS + ESM + type declarations, both entry points (`.` and `./verifier`). |
+| `phoenixkey-sdk.browser.mjs` | The main entry point as one self-contained, minified ES module for pages without a bundler. Dependencies are bundled in. |
+| `SHA256SUMS` | SHA-256 of every asset. |
+| `integrity.txt` | The SRI value (`sha384-…`) of `phoenixkey-sdk.browser.mjs`. |
+
+For the browser module, copy the file to your own site and load it with its
+`integrity`. GitHub serves release assets as downloads (`application/octet-stream`),
+and browsers refuse to run a module script with that content type, so do not
+point a `<script>` at the GitHub address.
+
+```html
+<link rel="modulepreload" href="/vendor/phoenixkey-sdk.browser.mjs"
+      integrity="sha384-<value from integrity.txt>" crossorigin="anonymous">
+<script type="module">
+  import { buildLoginUrl, createHandoffState } from "/vendor/phoenixkey-sdk.browser.mjs";
+</script>
+```
+
+`0.10.0` and earlier are on GitHub Packages only, which needs a GitHub token
+with `read:packages`:
+
 ```bash
 # .npmrc
 @phoenixkeydid:registry=https://npm.pkg.github.com
 //npm.pkg.github.com/:_authToken=${NPM_TOKEN}
 ```
 
-```bash
-export NPM_TOKEN=ghp_xxx     # GitHub PAT, scope read:packages
-npm install @phoenixkeydid/phoenixkey-sdk qrcode
+---
+
+## Sign in with PhoenixKey in 5 minutes
+
+The shortest working path for a website: send the person to `phoenixkey.me`,
+they approve on their phone, `phoenixkey.me` sends them back to your callback
+with a short-lived `app_token`, and **your server** checks that token. Your
+page never sees a key, a seed or a password.
+
+### 0. Get a ServiceDID and declare your addresses (once)
+
+`app_token`s are minted for one audience, your **ServiceDID** (a DID of type
+`SERVICE`), and are only handed to an origin PhoenixKey knows belongs to it.
+Two declarations, both required:
+
+1. **Your callback**, in your ServiceDID's DID Document: a service entry of
+   `type: "SsoRedirect"` whose endpoint is your callback URL, exactly as you
+   will pass it as `redirectUri` (the server compares strings: a trailing `/`
+   more or less fails). Declare it with `POST /identity/{did}/services`,
+   authenticated as that DID.
+2. **Your origin** (`https://your-app.example`, scheme + host + port), paired
+   with your ServiceDID, in the `phoenixkey.me` allow-list. There is no
+   self-service form for this yet: ask the PhoenixKey team.
+
+What each mistake looks like is in [INTEGRATION.md §4.2](./INTEGRATION.md#42-nối-một-trang-web-bên-thứ-ba--vòng-đầy-đủ).
+In short: a person who stays on `phoenixkey.me/dashboard` after approving
+means step 2 is missing; a person stopped on the login page with "callback
+address isn't listed" means step 1.
+
+### 1. The button (your page)
+
+```ts
+import { buildLoginUrl, createHandoffState } from "@phoenixkeydid/phoenixkey-sdk";
+
+document.querySelector("#sign-in-with-phoenixkey")!.addEventListener("click", () => {
+  const state = createHandoffState();
+  sessionStorage.setItem("pk_state", state);
+  location.assign(buildLoginUrl({ redirectUri: "https://your-app.example/callback", state }));
+});
 ```
+
+### 2. The callback (your page at `redirectUri`)
+
+```ts
+import { consumeHandoff } from "@phoenixkeydid/phoenixkey-sdk";
+
+const expectedState = sessionStorage.getItem("pk_state");
+if (!expectedState) throw new Error("This sign-in did not start here");
+
+// Reads the token from the URL fragment, checks `state`, and wipes the fragment.
+const handoff = consumeHandoff({ expectedState });
+if (!handoff) throw new Error("No pass in this address: sign in again");
+sessionStorage.removeItem("pk_state");
+
+const res = await fetch("/api/session", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ appToken: handoff.appToken }),
+});
+if (!res.ok) throw new Error("Your server refused this pass");
+```
+
+`handoff.userDid` is not signed by anything. The person's identity is what
+your server reads out of the verified token, below.
+
+### 3. Verify the `app_token` (your server)
+
+The token is an EdDSA (Ed25519) JWT signed by PhoenixKey. Its public keys are
+at `https://api.phoenixkey.me/api/v1/.well-known/jwks.json` (the `/api/v1` is
+part of the address; the bare `/.well-known/jwks.json` returns 404).
+`AppTokenVerifier` fetches and caches that JWKS, picks the key by `kid`, checks
+the signature, `exp` and `aud`, and only then returns claims.
+
+```ts
+import { AppTokenVerifier } from "@phoenixkeydid/phoenixkey-sdk/verifier";
+
+const MY_SERVICE_DID = "did:phoenix:…";          // your ServiceDID from step 0
+const ISSUER = "https://api.phoenixkey.me";
+const verifier = new AppTokenVerifier();         // add pinnedJwkThumbprints, see "Pin the signing key"
+const seen = new Map<string, number>();          // jti -> exp; use Redis or your DB with more than one server
+
+export async function signIn(appToken: string) {
+  // signature, exp, and aud === MY_SERVICE_DID; throws PhoenixKeyError otherwise
+  const claims = await verifier.verify(appToken, MY_SERVICE_DID);
+
+  if (claims.iss !== ISSUER) throw new Error("token from another issuer");
+
+  // one token, one sign-in: refuse a replay within its lifetime (15 minutes at most)
+  if (!claims.jti) throw new Error("token without jti");
+  const now = Math.floor(Date.now() / 1000);
+  for (const [id, exp] of seen) if (exp <= now) seen.delete(id);
+  if (seen.has(claims.jti)) throw new Error("token already used");
+  seen.set(claims.jti, claims.exp);
+
+  if (claims.subject_type !== "person") throw new Error(`not a person: ${claims.subject_type}`);
+
+  // "owner" = the person's main device, "manager" = another device they added.
+  // "viewer" only comes from a session older than role claims: treat it as "role unknown".
+  const canSign = claims.key_role === "owner" || claims.key_role === "manager";
+
+  return { userId: claims.sub, canSign };       // sub is the person's DID: use it as your user id
+}
+```
+
+What the server puts in every `app_token`, and what each check above stands on:
+
+| Claim | Value | Check |
+|---|---|---|
+| `iss` | `https://api.phoenixkey.me` | equal to that string |
+| `sub` | the person's DID | your user id |
+| `aud` | your ServiceDID | done by `verify(token, MY_SERVICE_DID)` |
+| `type` | `app` | covered by `aud`: other PhoenixKey tokens carry no ServiceDID audience |
+| `jti` | random UUID, new for every token | remember until `exp`, refuse a second use |
+| `iat`, `exp` | issue time, expiry; at most 15 minutes apart | `exp` done by `verify` |
+| `subject_type` | `person`, `org`, `service`, … from the server's record of the DID, never from the caller | accept the kinds your app serves |
+| `key_role` | `owner` or `manager` for a sign-in approved on a phone; absent on old sessions, read as `viewer` | gate actions by role |
+| `key_id` | id of the device key that approved, when known | optional: your own revocation list |
+| `scope` | space-separated permissions, only when PhoenixKey configured some for your ServiceDID | optional |
+
+`jti`, `subject_type` and `scope` are returned by `AppTokenVerifier` from the
+release after 0.10.0. A Python version of the same verifier is in
+[`python/`](./python).
 
 ---
 

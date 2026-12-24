@@ -4,6 +4,8 @@ node_modules/
 # Build output
 dist/
 *.tsbuildinfo
+# Release assets (scripts/release-assets.sh)
+release/
 
 # Logs
 npm-debug.log*
