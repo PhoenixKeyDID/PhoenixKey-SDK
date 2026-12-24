@@ -13,8 +13,12 @@ name: Release
 # Three jobs, each on a fresh GitHub-hosted runner (one VM per job, discarded
 # afterwards), so nothing a dependency leaves on a machine outlives its job:
 #
-#   build           installs, tests and builds; runs dependency code (npm and
-#                   pip packages), so it gets a read-only token and no secret.
+#   build           installs (npm ci, lockfile), tests and builds; runs npm
+#                   dependency code, so it gets a read-only token and no secret.
+#                   It installs no pip package: pip ranges are not pinned, so
+#                   they stay out of the job whose output is published.
+#   python-test     the Python client's tests (pip install + pytest) on its own
+#                   runner. It uploads nothing; a release waits for it to pass.
 #   github-release  writes the Release (contents: write). Runs no dependency
 #                   code: it only downloads the assets `build` made and uploads
 #                   them.
@@ -26,7 +30,8 @@ name: Release
 # What this protects: the write token and the npm token never share a job with
 # dependency code. What it does not: a dependency that is malicious at build
 # time can still change what `build` produces; the lockfile (npm) and the
-# reviewed tag on main are the guard there, not this split. Actions in this
+# reviewed tag on main are the guard there, not this split. Unpinned pip packages
+# never run in `build`, so they cannot reach the published files. Actions in this
 # file are pinned by commit SHA (tag in the trailing comment).
 on:
   push:
@@ -106,15 +111,6 @@ jobs:
           node python/tests/vectors/generate.cjs
           git diff --exit-code -- python/tests/vectors
 
-      - name: Python tests (pytest)
-        run: |
-          set -eu
-          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python >= 3.10 required (requires-python)"; exit 1; }
-          python3 -m venv "$RUNNER_TEMP/pyvenv"
-          "$RUNNER_TEMP/pyvenv/bin/pip" -q install './python[test]'
-          cd python
-          "$RUNNER_TEMP/pyvenv/bin/python" -m pytest -q
-
       - name: Release assets
         run: bash scripts/release-assets.sh
 
@@ -130,8 +126,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  python-test:
+    # Separate runner, no artifact upload: whatever pip installs here cannot
+    # change the files `build` publishes.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Python tests (pytest)
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          set -eu
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python >= 3.10 required (requires-python)"; exit 1; }
+          python3 -m venv "$RUNNER_TEMP/pyvenv"
+          "$RUNNER_TEMP/pyvenv/bin/pip" -q install './python[test]'
+          cd python
+          "$RUNNER_TEMP/pyvenv/bin/python" -m pytest -q
+
   github-release:
-    needs: build
+    needs: [build, python-test]
     # No checkout, no install: this job holds a write token, so it runs only
     # gh and coreutils on the files `build` made.
     runs-on: ubuntu-latest
