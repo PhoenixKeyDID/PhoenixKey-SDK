@@ -9,6 +9,11 @@ name: Release
 # when the repository has an `NPM_TOKEN` secret (an npm automation token with
 # publish rights on the `@phoenixkeydid` scope at registry.npmjs.org). Without
 # that secret it reports "skipped" and the release above is unaffected.
+#
+# The second job neither checks out, installs nor builds anything: it publishes
+# the exact `phoenixkey-sdk.tgz` the first job tested and attached to the
+# Release, so the npm package and the Release tarball are the same bytes, and
+# no dependency code ever runs in a step that can see the npm token.
 on:
   push:
     tags: ["v*"]
@@ -28,6 +33,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -39,9 +46,21 @@ jobs:
           want="v$(node -p 'require("./package.json").version')"
           test "$GITHUB_REF_NAME" = "$want" || { echo "tag $GITHUB_REF_NAME != package.json $want"; exit 1; }
 
-      # Same install as ci.yml (no lockfile in git; empty NPM_TOKEN on purpose).
+      - name: CHANGELOG has a heading for this version
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          # Matches "## 0.11.0" and "## 0.11.0 — <date>", not "## 0.11.0-rc1" or "## 0.11.01".
+          awk -v v="$version" '$1 == "##" && $2 == v { found = 1 } END { exit !found }' CHANGELOG.md \
+            || { echo "CHANGELOG.md has no '## $version' heading"; exit 1; }
+
+      # No lockfile in git (package-lock.json is gitignored), so `npm ci` is not
+      # possible. --ignore-scripts: no dependency install script runs here; the
+      # only one in the tree (esbuild's postinstall) is an optional check, its
+      # platform binary comes from an optionalDependency. NPM_TOKEN is empty on
+      # purpose, same as ci.yml (the repository .npmrc substitutes it).
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm install --ignore-scripts --no-audit --no-fund
         env:
           NPM_TOKEN: ""
 
@@ -57,9 +76,20 @@ jobs:
       - name: Release assets
         run: bash scripts/release-assets.sh
 
+      - name: Keep the tested npm tarball for the npm job
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball
+          path: |
+            release/phoenixkey-sdk.tgz
+            release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           command -v gh >/dev/null || { echo "gh CLI not found on this runner"; exit 1; }
@@ -74,40 +104,54 @@ jobs:
             echo
             echo "Changes: see CHANGELOG.md at this tag."
           } > release/notes.md
-          gh release create "$GITHUB_REF_NAME" \
-            release/phoenixkey-sdk.tgz \
-            release/phoenixkey-sdk.browser.mjs \
-            release/SHA256SUMS \
-            release/integrity.txt \
-            --title "$GITHUB_REF_NAME" --notes-file release/notes.md --verify-tag
+          assets="release/phoenixkey-sdk.tgz release/phoenixkey-sdk.browser.mjs release/SHA256SUMS release/integrity.txt"
+          # Re-runnable: a release that already exists gets its assets replaced.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # shellcheck disable=SC2086 # word splitting of $assets is intended
+            gh release upload "$GITHUB_REF_NAME" $assets --clobber
+          else
+            # shellcheck disable=SC2086
+            gh release create "$GITHUB_REF_NAME" $assets \
+              --title "$GITHUB_REF_NAME" --notes-file release/notes.md --verify-tag
+          fi
 
   npm-public:
     needs: github-release
     runs-on: [self-hosted, tiger, isolated]
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
+      # Outside the workspace: a self-hosted runner keeps the previous job's
+      # checkout (and its .npmrc and node_modules) there.
+      - name: Fetch the tested npm tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/npm-publish
+
+      - name: Tarball matches the Release checksum
+        working-directory: ${{ runner.temp }}/npm-publish
+        run: |
+          set -eu
+          if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
+          grep ' phoenixkey-sdk.tgz$' SHA256SUMS | $sum -c -
+
       - name: Publish to registry.npmjs.org (only with an NPM_TOKEN secret)
+        working-directory: ${{ runner.temp }}/npm-publish
         env:
           NPM_PUBLIC_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_TOKEN: ""
         run: |
           set -eu
           if [ -z "$NPM_PUBLIC_TOKEN" ]; then
             echo "skipped: no NPM_TOKEN secret in this repository"
             exit 0
           fi
-          npm install --no-audit --no-fund
-          npm run build
-          # The repository .npmrc sends the @phoenixkeydid scope to GitHub
-          # Packages; the command-line flag below wins over it. The token goes
-          # through a user config file, not the command line.
+          # The token goes through a user config file, not the command line;
+          # npm expands ${NPM_PUBLIC_TOKEN} itself when it reads the file.
           printf '//registry.npmjs.org/:_authToken=${NPM_PUBLIC_TOKEN}\n' > "$RUNNER_TEMP/npmrc-public"
-          npm publish --access public \
+          trap 'rm -f "$RUNNER_TEMP/npmrc-public"' EXIT
+          npm publish ./phoenixkey-sdk.tgz --access public --ignore-scripts \
             --userconfig "$RUNNER_TEMP/npmrc-public" \
             "--@phoenixkeydid:registry=https://registry.npmjs.org/"
-          rm -f "$RUNNER_TEMP/npmrc-public"

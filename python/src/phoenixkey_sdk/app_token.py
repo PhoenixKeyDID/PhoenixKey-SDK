@@ -72,6 +72,9 @@ class AppTokenClaims:
     subject_type: str | None = None
     #: Space-separated permissions granted to your ``aud``, when the server has any configured for it.
     scope: str | None = None
+    #: Cross-app grant id (``gid``): present only on a delegated cross-app token, never on a fresh sign-in
+    #: the user approved on their phone. Reject tokens carrying it when you need a real user sign-in.
+    gid: str | None = None
 
 
 def _is_number(x: object) -> bool:
@@ -320,6 +323,7 @@ class AppTokenVerifier:
             jti=opt_s("jti"),
             subject_type=opt_s("subject_type"),
             scope=opt_s("scope"),
+            gid=opt_s("gid"),
         )
 
     def _resolve_pubkey(self, kid: object) -> bytes:

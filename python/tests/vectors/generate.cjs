@@ -610,6 +610,15 @@ async function buildTokenCases() {
     payload: { ...basePayload(), jti: "0b6f0c52-3f4e-4a51-9d7e-2c1a8f5e9b10", subject_type: "person", scope: "lampnet.read lampnet.write" },
   });
   await add("server_claims_not_strings_are_dropped", { payload: { ...basePayload(), jti: 7, subject_type: ["person"], scope: null } });
+  // Delegated cross-app token (JwtServiceImpl#mintCrossAppToken): same claims plus gid, no nonce.
+  await add("cross_app_token_gid", {
+    payload: (() => {
+      const p = { ...basePayload(), jti: "6d1f2a90-8c3b-4e7a-b5d4-0f9e1c2a3b47", subject_type: "person", gid: "3f9a1c0e5b7d4e2a8c6f0b1d9e3a5c7f" };
+      delete p.nonce;
+      return p;
+    })(),
+  });
+  await add("gid_not_a_string_is_dropped", { payload: { ...basePayload(), gid: 42 } });
   await add("key_role_not_a_string", { payload: { ...basePayload(), key_role: 7 } });
   await add("float_iat_and_exp", { payload: { ...basePayload(), iat: 1759999990.5, exp: FIXED_NOW + 300.25 } });
   await add("aud_mismatch", { payload: { ...basePayload(), aud: "did:phoenix:svc:other" } });

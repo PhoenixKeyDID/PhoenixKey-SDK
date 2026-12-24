@@ -17,6 +17,9 @@ cd "$(dirname "$0")/.."
 out=release
 rm -rf "$out" dist/browser
 mkdir -p "$out"
+# dist/browser/ is scratch for step 2 only. `files` in package.json ships dist/,
+# so leaving it behind would put it in any later `npm pack` / `npm publish`.
+trap 'rm -rf dist/browser' EXIT
 
 for f in dist/index.js dist/index.mjs dist/index.d.ts dist/verifier.js dist/verifier.mjs dist/verifier.d.ts; do
   test -s "$f" || { echo "missing or empty: $f (run npm run build first)" >&2; exit 1; }
@@ -30,12 +33,15 @@ mv "$out/$tarball" "$out/phoenixkey-sdk.tgz"
 npx tsup --config scripts/tsup.browser.config.mjs >/dev/null
 browser=$(ls dist/browser/index.*js)
 # A bare import left in the bundle would fail in a browser without an import map.
-if grep -Eq '(from|import)[[:space:]]*"[^./"][^"]*"' "$browser"; then
+# Catches `from "x"`, `import "x"`, `import("x")`, with double or single quotes.
+bare_import="(from|import)[[:space:]]*\\(?[[:space:]]*[\"'][^./\"'][^\"']*[\"']"
+if grep -Eq "$bare_import" "$browser"; then
   echo "browser bundle still imports a package:" >&2
-  grep -Eo '(from|import)[[:space:]]*"[^./"][^"]*"' "$browser" | sort -u >&2
+  grep -Eo "$bare_import" "$browser" | sort -u >&2
   exit 1
 fi
 cp "$browser" "$out/phoenixkey-sdk.browser.mjs"
+rm -rf dist/browser
 
 # 3. checksums + SRI
 if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi

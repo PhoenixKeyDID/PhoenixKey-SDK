@@ -458,6 +458,14 @@ export type AppTokenClaims = {
   subject_type?: string;
   /** Space-separated permissions granted to your `aud`, when the server has any configured for it. */
   scope?: string;
+  /**
+   * Cross-app grant id (`gid`). Present only on a delegated cross-app token
+   * (minted by `POST /auth/cross-app/session` or `/refresh` from a grant the
+   * user opened earlier), never on a sign-in the user just approved on their
+   * phone. Such a token has no `nonce`. An app that needs a real user sign-in
+   * must reject a token that carries `gid`.
+   */
+  gid?: string;
 };
 
 export type AppTokenVerifierConfig = {
@@ -764,6 +772,7 @@ export class AppTokenVerifier {
       jti: typeof payload.jti === "string" ? payload.jti : undefined,
       subject_type: typeof payload.subject_type === "string" ? payload.subject_type : undefined,
       scope: typeof payload.scope === "string" ? payload.scope : undefined,
+      gid: typeof payload.gid === "string" ? payload.gid : undefined,
     };
   }
 

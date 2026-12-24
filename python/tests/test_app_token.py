@@ -56,6 +56,7 @@ def test_app_token_matches_typescript(case):
         assert claims.jti == want.get("jti")
         assert claims.subject_type == want.get("subject_type")
         assert claims.scope == want.get("scope")
+        assert claims.gid == want.get("gid")
     else:
         with pytest.raises(PhoenixKeyError) as ei:
             run()

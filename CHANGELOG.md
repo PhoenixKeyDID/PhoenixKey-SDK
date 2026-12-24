@@ -2,12 +2,13 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
-## Chưa phát hành
+## 0.11.0 — 2026-12-25
 
 ### Thêm
 
 - Cài không cần token: mỗi bản phát hành trên GitHub Releases mang gói npm dạng tarball (`phoenixkey-sdk.tgz`, cài bằng `npm install <địa chỉ>`), một ES module tự đủ cho trình duyệt (`phoenixkey-sdk.browser.mjs`), `SHA256SUMS` và giá trị SRI của module đó (`integrity.txt`). Workflow `.github/workflows/release.yml` chạy khi đẩy thẻ `v<version>` trùng `package.json`; các tệp dựng bằng `scripts/release-assets.sh`. Đăng lên registry npm công khai là job riêng, chỉ chạy khi kho có secret `NPM_TOKEN`.
 - `AppTokenVerifier` (TypeScript và Python) trả thêm `jti`, `subject_type` và `scope` khi token mang chúng (chuỗi; kiểu khác bị bỏ). Không đổi phép kiểm nào. Máy chủ đặt `jti` và `subject_type` trên mọi `app_token`; bên tích hợp dùng `jti` để từ chối dùng lại một token trong hạn của nó.
+- `AppTokenVerifier` (TypeScript và Python) trả thêm `gid` (chuỗi; kiểu khác bị bỏ). Máy chủ chỉ đặt `gid` trên thẻ uỷ quyền chéo ứng dụng (`POST /auth/cross-app/session|refresh`, không có `nonce`), không bao giờ trên thẻ đăng nhập người dùng vừa duyệt trên điện thoại. Ứng dụng cần một lượt đăng nhập thật phải từ chối thẻ có `gid`; README nêu cách thu hồi grant. Trường Python `gid` thêm ở cuối dataclass, mặc định `None`.
 - README: mục "Sign in with PhoenixKey in 5 minutes" (khai ServiceDID và origin, nút, trang callback, kiểm `app_token` phía máy chủ kèm bảng claim).
 
 ### Sửa

@@ -142,6 +142,9 @@ export async function signIn(appToken: string) {
 
   if (claims.iss !== ISSUER) throw new Error("token from another issuer");
 
+  // gid = a delegated cross-app token, not a sign-in the user just approved: see below
+  if (claims.gid !== undefined) throw new Error("cross-app token, not a sign-in");
+
   // one token, one sign-in: refuse a replay within its lifetime (15 minutes at most)
   if (!claims.jti) throw new Error("token without jti");
   const now = Math.floor(Date.now() / 1000);
@@ -173,10 +176,34 @@ What the server puts in every `app_token`, and what each check above stands on:
 | `key_role` | `owner` or `manager` for a sign-in approved on a phone; absent on old sessions, read as `viewer` | gate actions by role |
 | `key_id` | id of the device key that approved, when known | optional: your own revocation list |
 | `scope` | space-separated permissions, only when PhoenixKey configured some for your ServiceDID | optional |
+| `gid` | id of a cross-app grant; **only** on a delegated cross-app token, never on a sign-in | reject it in `signIn` |
 
-`jti`, `subject_type` and `scope` are returned by `AppTokenVerifier` from the
-release after 0.10.0. A Python version of the same verifier is in
-[`python/`](./python).
+`jti`, `subject_type`, `scope` and `gid` are returned by `AppTokenVerifier` from
+0.11.0. A Python version of the same verifier is in [`python/`](./python).
+
+**A token with `gid` is not a sign-in.** The server mints a second kind of
+`app_token` (same `type: "app"`, same claims, plus `gid`, and no `nonce`) for
+cross-app delegation: an app the person linked earlier exchanges a grant for a
+fresh token at `POST /api/v1/auth/cross-app/session` and `/refresh`, without the
+person approving anything on their phone at that moment. An app that needs a
+real user sign-in must reject every token that carries `gid`, as `signIn` above
+does.
+
+How such a grant ends, as the server implements it today:
+
+- The person revokes it: `POST /api/v1/auth/cross-app/grants/{gid}/revoke` with a
+  session of role `owner` or `manager` (`GET /api/v1/auth/cross-app/grants`
+  lists them).
+- The app that holds it releases it: `POST /api/v1/auth/cross-app/release`,
+  signed with the grant's app key.
+- It expires on its own: a grant lives a fixed time from creation (30 days by
+  default); `refresh` does not extend it. It also dies when the device key that
+  opened it is revoked (`refresh` then answers `3016`).
+
+After a revoke or release, `refresh` answers `1396`, but a token already minted
+stays valid until its `exp` (at most 15 minutes, never past the grant's
+expiry). There is no endpoint for the receiving app to ask whether a `gid` is
+still live.
 
 ---
 
