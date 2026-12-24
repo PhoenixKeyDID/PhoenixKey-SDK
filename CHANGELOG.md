@@ -14,6 +14,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - `AppTokenVerifier` (TypeScript): header hoặc payload là JSON `null`, số, chuỗi hay mảng nay ra `malformed_token`. Trước đây `null` làm lọt `TypeError` trần, kể cả khi token không có chữ ký đúng; số và mảng ra `unsupported_alg` hoặc `token_expired`.
 - `AppTokenVerifier` (TypeScript): header hoặc payload có BOM ở đầu, hoặc có byte UTF-8 hỏng, nay ra `malformed_token`; trước đây byte hỏng bị thay bằng `U+FFFD` rồi token vẫn được nhận. `kid` không phải chuỗi ra `jwks_key_not_found`. Phần tử không phải đối tượng trong `keys` của JWKS bị bỏ qua, không còn làm hỏng lượt kiểm. Cả ba khớp với bản Python.
 - Thông báo của `base64_unavailable` (TypeScript) nay nêu đủ cả `atob` lẫn `btoa`.
+- `INTEGRATION.md`: trang đăng nhập phoenixkey.me nay có câu riêng cho mã `1366`; tài liệu chép câu `en` và `vi`, bỏ đoạn nói trang hiện "Phiên đã hết hạn".
 
 ## 0.10.0
 
