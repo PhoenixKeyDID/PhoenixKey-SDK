@@ -105,6 +105,12 @@ export class AuthModule {
    * script đặt header này, nên khi chạy trong trình duyệt (`window` tồn tại)
    * tuỳ chọn vẫn được kiểm dạng nhưng KHÔNG được gửi đi.
    *
+   * Giới hạn trên Node: phiên có `Origin` bị ràng với cookie `pk_session_binding`
+   * trả ở `init`, mà `fetch` của Node không giữ cookie, nên {@link getStatus} và
+   * {@link openStream} sau đó nhận 403 mã 1416. Máy chủ Node cần tự gọi ba đường
+   * này và chuyển cookie từ lời đáp `init` sang `status`/`stream`, hoặc để trang
+   * trong trình duyệt gọi `AuthModule`.
+   *
    * @param opts.origin  `https://host[:port]`, không path/query/fragment
    *                     (`http://` chỉ nên dùng cho localhost khi phát triển).
    * @throws Error khi `origin` sai dạng (không đi mạng).

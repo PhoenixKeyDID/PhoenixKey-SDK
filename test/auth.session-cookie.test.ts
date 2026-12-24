@@ -62,3 +62,16 @@ it("does not ask for credentials unless told to", async () => {
   await new ResilientSSE({ url: "/other/stream", sseBaseUrl: BASE }, { onMessage() {} }).connect();
   expect(calls).toEqual([{ url: `${BASE}/other/stream`, credentials: undefined }]);
 });
+
+it.each([
+  [1416, "session_browser_binding_missing"],
+  [1417, "session_browser_binding_mismatch"],
+])("names error %i so callers can tell it from other 403s", async (rawCode, code) => {
+  jest.spyOn(globalThis, "fetch").mockImplementation((async () =>
+    new Response(JSON.stringify({ code: rawCode, message: "binding" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    })) as unknown as typeof fetch);
+  const auth = new AuthModule(BASE, BASE, "example.test", () => null);
+  await expect(auth.getStatus("s", "t")).rejects.toMatchObject({ code, rawCode, status: 403 });
+});
