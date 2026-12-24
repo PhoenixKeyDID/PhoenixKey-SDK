@@ -1,5 +1,5 @@
 /**
- * Ghim bốn câu của INTEGRATION.md §"Đổi thẻ phiên lấy thẻ app" về mã lỗi của
+ * Ghim các câu của INTEGRATION.md §"Đổi thẻ phiên lấy thẻ app" về mã lỗi của
  * máy chủ. Bài kiểm đọc chính tệp tài liệu, nên sửa tài liệu mà bỏ một câu
  * này thì bài đỏ. Nguồn sự thật của từng câu nằm ở PhoenixKey-Database
  * (`TokenExchangeService`, `ErrorCode`, `SsoProperties`); bài này chỉ giữ cho
@@ -50,5 +50,16 @@ describe("INTEGRATION.md — mã lỗi của bước đổi thẻ", () => {
     const b = bullet("   - `service_did_not_found` (404)");
     expect(b).toContain("hạn mặc định 1 giờ");
     expect(b).toContain("`phoenixkey.sso.cache-ttl`");
+  });
+
+  it("1366 có câu riêng cho người dùng, không còn xếp vào ca \"phiên đã hết hạn\"", () => {
+    expect(bullet("   - mã `1366`, `en`")).toContain("isn't registered as a service");
+    expect(bullet("   - mã `1366`, `vi`")).toContain("không phải danh tính dịch vụ");
+    expect(bullet("   - mã `1366` (403)")).not.toMatch(/phiên đã hết hạn/i);
+    const start = DOC.indexOf('vẫn bị báo "phiên đã hết hạn"');
+    expect(start).toBeGreaterThan(0);
+    const expired = DOC.slice(start, DOC.indexOf("\n\n", start));
+    expect(expired).toContain("`5312`");
+    expect(expired).not.toContain("1366");
   });
 });

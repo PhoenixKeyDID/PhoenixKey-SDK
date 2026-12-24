@@ -429,8 +429,8 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    Trước mọi cổng, máy chủ kiểm HÌNH DẠNG yêu cầu: `aud` không khớp khuôn
    `did:phoenix:…` (chữ thường, hex), `nonce` quá 64 ký tự hoặc thiếu trường
    bắt buộc ⟹ `400` mã `9800` (`err.code === "enum_invalid_value"`), kể cả
-   khi phiên đã hỏng — nên một `aud` gõ sai không bao giờ tới được ba mã dưới
-   đây. Sau các cổng của phiên (giới hạn tần suất, phiên hợp lệ, phiên từ khoá
+   khi phiên đã hỏng — nên một `aud` gõ sai không bao giờ tới được ba mã ở
+   trên. Sau các cổng của phiên (giới hạn tần suất, phiên hợp lệ, phiên từ khoá
    cùng máy), máy chủ kiểm theo thứ tự `service_did_not_found` → `1366` →
    `redirect_uri_mismatch`; dừng ở lỗi đầu tiên gặp. ServiceDID có endpoint ghim sẵn ở máy chủ (xem
    dưới) thì bỏ qua cổng `1366`.
@@ -455,7 +455,8 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    (điều 2) — mục đó gắn ServiceDID nào thì bước đổi thẻ hỏi về đúng DID đó.
    Hai: máy chủ có ghim sẵn endpoint cho ServiceDID của bạn trong cấu hình
    không — dòng ghim không bị làm mới, nên mục bạn khai qua API sẽ không có
-   hiệu lực tới khi bỏ ghim.
+   hiệu lực tới khi bỏ ghim. Với mã `1366` chỉ chỗ thứ nhất liên quan:
+   ServiceDID có ghim thì không đi qua cổng này.
 2. Origin của bạn phải nằm trong `NEXT_PUBLIC_ALLOWED_REDIRECT_ORIGINS` của bản
    dựng phoenixkey.me, theo văn phạm `origin=ServiceDID`. Đây là cấu hình lúc
    dựng phía PhoenixKey, không phải thứ máy khách khai được — nếu máy khách
@@ -483,17 +484,17 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
 
 Chẩn đoán nhanh: người dùng kẹt ở `/dashboard` sau khi bấm đăng nhập ⟹ kiểm
 điều 2. Người dùng kẹt ở trang đăng nhập phoenixkey.me với một câu của điều 1
-⟹ kiểm điều 1. Người dùng đăng nhập xong vẫn bị báo "phiên đã hết hạn" và
-đăng nhập lại cũng vậy ⟹ xem mã lỗi trong phản hồi của lời gọi đổi thẻ (tab Network của trình duyệt):
-`1366` là DID trong `aud` không phải ServiceDID; `5312` là phiên được lập bằng
-khoá liên kết cùng máy, loại khoá không được đổi thẻ cho ứng dụng khác — mã
-này cũng hiện cùng câu "phiên đã hết hạn".
+⟹ kiểm điều 1 (gồm cả mã `1366`, nay có câu riêng). Người dùng đăng nhập xong
+vẫn bị báo "phiên đã hết hạn" và đăng nhập lại cũng vậy ⟹ xem mã lỗi trong
+phản hồi của lời gọi đổi thẻ (tab Network của trình duyệt): `5312` là phiên
+được lập bằng khoá liên kết cùng máy, loại khoá không được đổi thẻ cho ứng
+dụng khác — mã này chưa có câu riêng nên hiện câu "phiên đã hết hạn".
 
 Các câu trích ở trên chép từ tệp ngôn ngữ của PhoenixKey-Frontend
 (`public/locales/{en,vi}/common.json`, khoá `errors.service_did_not_found`,
 `errors.redirect_uri_mismatch`, `errors.redirect_target_not_allowed`,
-`errors.unauthorized`) tại commit
-`dbc7fc6`; bản `ja`/`zh` có cùng khoá. Câu trên giao diện đổi thì đối chiếu lại
+`errors.unauthorized`, `errors.aud_not_service_did`) tại commit
+`d65d1ff`; bản `ja`/`zh` có cùng khoá. Câu trên giao diện đổi thì đối chiếu lại
 ở đó.
 
 **Ba điều `src/sso.ts` giữ, và đừng gỡ:**
