@@ -463,7 +463,8 @@ export type AppTokenClaims = {
    * (minted by `POST /auth/cross-app/session` or `/refresh` from a grant the
    * user opened earlier), never on a sign-in the user just approved on their
    * phone. Such a token has no `nonce`. An app that needs a real user sign-in
-   * must reject a token that carries `gid`.
+   * must reject a token that carries `gid`. A `gid` claim that is present but
+   * not a string fails verification with `malformed_token`; it is never dropped.
    */
   gid?: string;
 };
@@ -754,6 +755,19 @@ export class AppTokenVerifier {
       });
     }
 
+    // `gid` marks a delegated cross-app token, and integrators reject those in a
+    // sign-in by testing `claims.gid !== undefined`. Dropping a non-string `gid`
+    // (as the other optional claims are) would turn a cross-app token into
+    // something that reads like a sign-in, so a present `gid` of any other type
+    // (number, object, array, null) fails the whole token instead.
+    if (payload.gid !== undefined && typeof payload.gid !== "string") {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "malformed_token",
+        message: "app_token claim 'gid' is present but is not a string",
+      });
+    }
+
     return {
       iss: typeof payload.iss === "string" ? payload.iss : "",
       sub: typeof payload.sub === "string" ? payload.sub : "",
@@ -772,7 +786,7 @@ export class AppTokenVerifier {
       jti: typeof payload.jti === "string" ? payload.jti : undefined,
       subject_type: typeof payload.subject_type === "string" ? payload.subject_type : undefined,
       scope: typeof payload.scope === "string" ? payload.scope : undefined,
-      gid: typeof payload.gid === "string" ? payload.gid : undefined,
+      gid: payload.gid as string | undefined,
     };
   }
 

@@ -39,8 +39,9 @@ _Agents/
 _wt-*/
 CLAUDE.md
 
-# Lock files (publish from clean state — npm pack will regenerate)
-package-lock.json
+# package-lock.json IS committed: CI and the release install with `npm ci`, so
+# the browser module (which bundles @noble/* and fetch-event-source) is built
+# from the exact versions recorded there. `npm pack` never ships a lockfile.
 yarn.lock
 pnpm-lock.yaml
 

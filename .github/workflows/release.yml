@@ -10,10 +10,15 @@ name: Release
 # publish rights on the `@phoenixkeydid` scope at registry.npmjs.org). Without
 # that secret it reports "skipped" and the release above is unaffected.
 #
-# The second job neither checks out, installs nor builds anything: it publishes
-# the exact `phoenixkey-sdk.tgz` the first job tested and attached to the
-# Release, so the npm package and the Release tarball are the same bytes, and
-# no dependency code ever runs in a step that can see the npm token.
+# The npm token only ever exists on a fresh GitHub-hosted runner (one VM per
+# job, discarded afterwards). It is never on the self-hosted machine where the
+# first job installs and runs dependency code, so nothing planted there (a Node
+# or npm binary in the tool cache, a global npmrc) can read it. That job neither
+# checks out, installs nor builds anything: it publishes the exact
+# `phoenixkey-sdk.tgz` the first job tested, after checking it against the
+# `SHA256SUMS` attached to the published Release, so the npm package and the
+# Release tarball are the same bytes. Actions in this file are pinned by commit
+# SHA (tag in the trailing comment).
 on:
   push:
     tags: ["v*"]
@@ -32,11 +37,21 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # Full history: the next step needs origin/main.
+          fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      # A release is cut from reviewed code only: the tagged commit must already
+      # be on main, where ci.yml ran the full matrix (Node 20 and 22).
+      - name: Tagged commit is on main
+        run: |
+          set -eu
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on origin/main"; exit 1; }
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
@@ -54,13 +69,15 @@ jobs:
           awk -v v="$version" '$1 == "##" && $2 == v { found = 1 } END { exit !found }' CHANGELOG.md \
             || { echo "CHANGELOG.md has no '## $version' heading"; exit 1; }
 
-      # No lockfile in git (package-lock.json is gitignored), so `npm ci` is not
-      # possible. --ignore-scripts: no dependency install script runs here; the
-      # only one in the tree (esbuild's postinstall) is an optional check, its
-      # platform binary comes from an optionalDependency. NPM_TOKEN is empty on
-      # purpose, same as ci.yml (the repository .npmrc substitutes it).
+      # `npm ci`: installs exactly package-lock.json (committed), so the browser
+      # module bundles the dependency versions recorded there, not whatever a
+      # `^` range resolves to on release day. --ignore-scripts: no dependency
+      # install script runs here; the only one in the tree (esbuild's
+      # postinstall) is an optional check, its platform binary comes from an
+      # optionalDependency. NPM_TOKEN is empty on purpose, same as ci.yml (the
+      # repository .npmrc substitutes it).
       - name: Install
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
         env:
           NPM_TOKEN: ""
 
@@ -73,16 +90,30 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Same two checks as ci.yml: the Python client ships from this tag too.
+      - name: Shared vectors match the TypeScript SDK
+        run: |
+          set -eu
+          node python/tests/vectors/generate.cjs
+          git diff --exit-code -- python/tests/vectors
+
+      - name: Python tests (pytest)
+        run: |
+          set -eu
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python >= 3.10 required (requires-python)"; exit 1; }
+          python3 -m venv "$RUNNER_TEMP/pyvenv"
+          "$RUNNER_TEMP/pyvenv/bin/pip" -q install './python[test]'
+          cd python
+          "$RUNNER_TEMP/pyvenv/bin/python" -m pytest -q
+
       - name: Release assets
         run: bash scripts/release-assets.sh
 
       - name: Keep the tested npm tarball for the npm job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: npm-tarball
-          path: |
-            release/phoenixkey-sdk.tgz
-            release/SHA256SUMS
+          path: release/phoenixkey-sdk.tgz
           if-no-files-found: error
           retention-days: 7
 
@@ -93,6 +124,8 @@ jobs:
         run: |
           set -eu
           command -v gh >/dev/null || { echo "gh CLI not found on this runner"; exit 1; }
+          if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
+          integrity="$(cat release/integrity.txt)"
           {
             echo "Install without a token:"
             echo
@@ -100,43 +133,87 @@ jobs:
             echo "npm install https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/phoenixkey-sdk.tgz"
             echo '```'
             echo
-            echo "Browser module SRI: \`$(cat release/integrity.txt)\`"
+            echo "Browser module SRI: \`${integrity}\`"
             echo
             echo "Changes: see CHANGELOG.md at this tag."
           } > release/notes.md
-          assets="release/phoenixkey-sdk.tgz release/phoenixkey-sdk.browser.mjs release/SHA256SUMS release/integrity.txt"
-          # Re-runnable: a release that already exists gets its assets replaced.
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          assets="phoenixkey-sdk.tgz phoenixkey-sdk.browser.mjs SHA256SUMS integrity.txt"
+
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             # shellcheck disable=SC2086 # word splitting of $assets is intended
-            gh release upload "$GITHUB_REF_NAME" $assets --clobber
-          else
+            (cd release && gh release create "$GITHUB_REF_NAME" $assets \
+              --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag)
+            exit 0
+          fi
+
+          # Re-run on a tag that already has a Release. Published bytes are never
+          # replaced: people may already have pinned the old sha256 or SRI, and
+          # replacing assets would leave the notes' SRI pointing at other bytes.
+          # Identical asset: nothing to do. Missing asset (an earlier run died
+          # mid-upload): upload it. Different asset: fail, a human decides.
+          existing="$RUNNER_TEMP/release-existing"
+          rm -rf "$existing" && mkdir -p "$existing"
+          gh release download "$GITHUB_REF_NAME" -D "$existing"
+          differ=""
+          missing=""
+          for a in $assets; do
+            if [ ! -f "$existing/$a" ]; then
+              missing="$missing $a"
+            elif [ "$($sum < "release/$a" | cut -d' ' -f1)" != "$($sum < "$existing/$a" | cut -d' ' -f1)" ]; then
+              differ="$differ $a"
+            fi
+          done
+          if [ -n "$differ" ]; then
+            echo "::error::Release $GITHUB_REF_NAME already has different bytes for:$differ. Not replacing published assets; delete the Release (or cut a new version) deliberately."
+            exit 1
+          fi
+          if ! gh release view "$GITHUB_REF_NAME" --json body --jq .body | grep -qF "$integrity"; then
+            echo "::error::Release $GITHUB_REF_NAME notes do not carry the SRI $integrity of the browser module."
+            exit 1
+          fi
+          if [ -n "$missing" ]; then
             # shellcheck disable=SC2086
-            gh release create "$GITHUB_REF_NAME" $assets \
-              --title "$GITHUB_REF_NAME" --notes-file release/notes.md --verify-tag
+            (cd release && gh release upload "$GITHUB_REF_NAME" $missing)
+          else
+            echo "Release $GITHUB_REF_NAME already carries identical assets; nothing uploaded."
           fi
 
   npm-public:
     needs: github-release
-    runs-on: [self-hosted, tiger, isolated]
+    # GitHub-hosted on purpose: see the header. Never move this job to the
+    # self-hosted runner, the npm token would then share a machine with
+    # dependency code.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # npm provenance: the OIDC token proves which workflow built the package.
+      id-token: write
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
-      # Outside the workspace: a self-hosted runner keeps the previous job's
-      # checkout (and its .npmrc and node_modules) there.
       - name: Fetch the tested npm tarball
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-tarball
           path: ${{ runner.temp }}/npm-publish
 
+      # The checksum comes from the published Release, not from the artifact,
+      # so what goes to npm is checked against what people download.
       - name: Tarball matches the Release checksum
         working-directory: ${{ runner.temp }}/npm-publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eu
-          if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
-          grep ' phoenixkey-sdk.tgz$' SHA256SUMS | $sum -c -
+          sums="$RUNNER_TEMP/release-sums"
+          rm -rf "$sums" && mkdir -p "$sums"
+          gh release download "$GITHUB_REF_NAME" -p SHA256SUMS -D "$sums"
+          test "$(grep -c ' phoenixkey-sdk.tgz$' "$sums/SHA256SUMS")" = 1 \
+            || { echo "Release SHA256SUMS has no single line for phoenixkey-sdk.tgz"; exit 1; }
+          grep ' phoenixkey-sdk.tgz$' "$sums/SHA256SUMS" | sha256sum -c -
 
       - name: Publish to registry.npmjs.org (only with an NPM_TOKEN secret)
         working-directory: ${{ runner.temp }}/npm-publish
@@ -152,6 +229,6 @@ jobs:
           # npm expands ${NPM_PUBLIC_TOKEN} itself when it reads the file.
           printf '//registry.npmjs.org/:_authToken=${NPM_PUBLIC_TOKEN}\n' > "$RUNNER_TEMP/npmrc-public"
           trap 'rm -f "$RUNNER_TEMP/npmrc-public"' EXIT
-          npm publish ./phoenixkey-sdk.tgz --access public --ignore-scripts \
+          npm publish ./phoenixkey-sdk.tgz --provenance --access public --ignore-scripts \
             --userconfig "$RUNNER_TEMP/npmrc-public" \
             "--@phoenixkeydid:registry=https://registry.npmjs.org/"

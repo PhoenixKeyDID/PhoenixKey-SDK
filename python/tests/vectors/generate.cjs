@@ -618,7 +618,13 @@ async function buildTokenCases() {
       return p;
     })(),
   });
-  await add("gid_not_a_string_is_dropped", { payload: { ...basePayload(), gid: 42 } });
+  // A present gid of another type fails the token (malformed_token): dropping it
+  // would let a cross-app token pass a `gid !== undefined` sign-in check.
+  await add("gid_number_is_rejected", { payload: { ...basePayload(), gid: 42 } });
+  await add("gid_object_is_rejected", { payload: { ...basePayload(), gid: { id: "g-1" } } });
+  await add("gid_array_is_rejected", { payload: { ...basePayload(), gid: ["g-1"] } });
+  await add("gid_null_is_rejected", { payload: { ...basePayload(), gid: null } });
+  await add("gid_empty_string_is_kept", { payload: { ...basePayload(), gid: "" } });
   await add("key_role_not_a_string", { payload: { ...basePayload(), key_role: 7 } });
   await add("float_iat_and_exp", { payload: { ...basePayload(), iat: 1759999990.5, exp: FIXED_NOW + 300.25 } });
   await add("aud_mismatch", { payload: { ...basePayload(), aud: "did:phoenix:svc:other" } });

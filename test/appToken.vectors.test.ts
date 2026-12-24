@@ -62,4 +62,14 @@ describe("AppTokenVerifier — shared vectors", () => {
     expect(urls).toEqual(c.exchanges.map((x) => x.url));
     expect(warnings).toHaveLength(c.warnings_emitted);
   });
+
+  // A cross-app token must never read as a sign-in: a non-string `gid` fails the
+  // token, it is not dropped to `undefined`. Pins the vectors, not only `src/`.
+  it.each(["gid_number_is_rejected", "gid_object_is_rejected", "gid_array_is_rejected", "gid_null_is_rejected"])(
+    "%s is a malformed_token vector",
+    (name) => {
+      const c = vectors.app_token.find((x) => x.name === name);
+      expect(c?.expected).toEqual({ ok: false, error: { name: "PhoenixKeyError", code: "malformed_token", status: 0 } });
+    },
+  );
 });

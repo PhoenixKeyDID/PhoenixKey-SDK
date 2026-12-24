@@ -37,17 +37,18 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      # KHÔNG dùng `npm ci`: kho cố ý bỏ `package-lock.json` khỏi git
-      # (xem `.gitignore` — "publish from clean state"), mà `npm ci` bắt buộc
-      # phải có lockfile. Đổi sang `npm ci` thì phải commit lockfile trước, đó
-      # là quyết định riêng của chủ kho, không phải việc của tệp này.
+      # `npm ci` cài đúng `package-lock.json` (nằm trong git), cùng lệnh với
+      # `release.yml`: bản kiểm ở đây và bản phát hành dựng từ cùng phiên bản
+      # phụ thuộc. `--ignore-scripts`: không chạy script cài nào của phụ thuộc;
+      # script duy nhất trong cây (postinstall của esbuild) chỉ là bước kiểm
+      # tuỳ chọn, tệp nhị phân của nền tảng tới từ optionalDependency.
       #
       # `NPM_TOKEN` rỗng là CỐ Ý: `.npmrc` có dòng thay thế biến cho registry
       # GitHub Packages của scope `@phoenixkeydid`. Không phụ thuộc nào của kho
       # nằm trong scope đó, nên lượt cài không cần thẻ; đặt rỗng để npm không
       # cảnh báo biến chưa khai.
       - name: Cài phụ thuộc
-        run: npm install --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
         env:
           NPM_TOKEN: ""
 

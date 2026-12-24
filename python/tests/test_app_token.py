@@ -183,6 +183,15 @@ def test_vector_set_is_not_vacuous():
     assert sum(1 for c in _V["app_token"] if c["expected"]["ok"]) >= 8
 
 
+@pytest.mark.parametrize(
+    "name", ["gid_number_is_rejected", "gid_object_is_rejected", "gid_array_is_rejected", "gid_null_is_rejected"]
+)
+def test_non_string_gid_fails_the_token(name):
+    # Dropping a non-string gid would let a cross-app token pass a `gid is None` sign-in check.
+    case = next(c for c in _V["app_token"] if c["name"] == name)
+    assert case["expected"] == {"ok": False, "error": {"name": "PhoenixKeyError", "code": "malformed_token", "status": 0}}
+
+
 def _valid_case():
     return next(c for c in _V["app_token"] if c["name"] == "valid_owner")
 

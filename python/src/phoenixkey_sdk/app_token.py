@@ -74,6 +74,7 @@ class AppTokenClaims:
     scope: str | None = None
     #: Cross-app grant id (``gid``): present only on a delegated cross-app token, never on a fresh sign-in
     #: the user approved on their phone. Reject tokens carrying it when you need a real user sign-in.
+    #: A ``gid`` claim that is present but not a string fails verification (``malformed_token``).
     gid: str | None = None
 
 
@@ -308,6 +309,14 @@ class AppTokenVerifier:
         def opt_s(name: str) -> str | None:
             v = payload.get(name)
             return v if isinstance(v, str) else None
+
+        # ``gid`` marks a delegated cross-app token, and integrators reject those in
+        # a sign-in by testing ``claims.gid is not None``. Dropping a non-string
+        # ``gid`` (as the other optional claims are) would turn a cross-app token
+        # into something that reads like a sign-in, so a present ``gid`` of any
+        # other type (number, object, array, null) fails the whole token instead.
+        if "gid" in payload and not isinstance(payload["gid"], str):
+            raise _malformed("app_token claim 'gid' is present but is not a string")
 
         iat = payload.get("iat")
         return AppTokenClaims(

@@ -169,7 +169,7 @@ What the server puts in every `app_token`, and what each check above stands on:
 | `iss` | `https://api.phoenixkey.me` | equal to that string |
 | `sub` | the person's DID | your user id |
 | `aud` | your ServiceDID | done by `verify(token, MY_SERVICE_DID)` |
-| `type` | `app` | covered by `aud`: other PhoenixKey tokens carry no ServiceDID audience |
+| `type` | `app` | not returned or checked by `AppTokenVerifier`; what binds the token to your service is the `aud` check |
 | `jti` | random UUID, new for every token | remember until `exp`, refuse a second use |
 | `iat`, `exp` | issue time, expiry; at most 15 minutes apart | `exp` done by `verify` |
 | `subject_type` | `person`, `org`, `service`, … from the server's record of the DID, never from the caller | accept the kinds your app serves |
@@ -179,7 +179,9 @@ What the server puts in every `app_token`, and what each check above stands on:
 | `gid` | id of a cross-app grant; **only** on a delegated cross-app token, never on a sign-in | reject it in `signIn` |
 
 `jti`, `subject_type`, `scope` and `gid` are returned by `AppTokenVerifier` from
-0.11.0. A Python version of the same verifier is in [`python/`](./python).
+0.11.0. A `gid` claim that is present but not a string (number, object, array, `null`)
+makes `verify` throw `PhoenixKeyError` with code `malformed_token`, so
+`claims.gid !== undefined` cannot be dodged by changing the claim's type. A Python version of the same verifier is in [`python/`](./python).
 
 **A token with `gid` is not a sign-in.** The server mints a second kind of
 `app_token` (same `type: "app"`, same claims, plus `gid`, and no `nonce`) for
