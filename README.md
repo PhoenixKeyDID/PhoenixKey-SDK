@@ -30,8 +30,8 @@ Each release also has:
 |---|---|
 | `phoenixkey-sdk.tgz` | The npm package: CommonJS + ESM + type declarations, both entry points (`.` and `./verifier`). |
 | `phoenixkey-sdk.browser.mjs` | The main entry point as one self-contained, minified ES module for pages without a bundler. Dependencies are bundled in. |
-| `SHA256SUMS` | SHA-256 of every asset. |
 | `integrity.txt` | The SRI value (`sha384-…`) of `phoenixkey-sdk.browser.mjs`. |
+| `SHA256SUMS` | SHA-256 of the three assets above (`sha256sum -c SHA256SUMS`). |
 
 For the browser module, copy the file to your own site and load it with its
 `integrity`. GitHub serves release assets as downloads (`application/octet-stream`),
@@ -45,6 +45,12 @@ point a `<script>` at the GitHub address.
   import { buildLoginUrl, createHandoffState } from "/vendor/phoenixkey-sdk.browser.mjs";
 </script>
 ```
+
+The `integrity` check rides on `modulepreload`. A browser without
+`modulepreload` (before Chrome 66, Firefox 115, Safari 17) skips the preload
+and loads the module through `import` without checking it. The file is served
+from your own site, so check it once when you copy it in
+(`sha256sum -c SHA256SUMS`) rather than relying on the browser alone.
 
 `0.10.0` and earlier are on GitHub Packages only, which needs a GitHub token
 with `read:packages`:

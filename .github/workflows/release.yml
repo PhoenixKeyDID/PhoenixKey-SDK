@@ -10,15 +10,24 @@ name: Release
 # publish rights on the `@phoenixkeydid` scope at registry.npmjs.org). Without
 # that secret it reports "skipped" and the release above is unaffected.
 #
-# The npm token only ever exists on a fresh GitHub-hosted runner (one VM per
-# job, discarded afterwards). It is never on the self-hosted machine where the
-# first job installs and runs dependency code, so nothing planted there (a Node
-# or npm binary in the tool cache, a global npmrc) can read it. That job neither
-# checks out, installs nor builds anything: it publishes the exact
-# `phoenixkey-sdk.tgz` the first job tested, after checking it against the
-# `SHA256SUMS` attached to the published Release, so the npm package and the
-# Release tarball are the same bytes. Actions in this file are pinned by commit
-# SHA (tag in the trailing comment).
+# Three jobs, each on a fresh GitHub-hosted runner (one VM per job, discarded
+# afterwards), so nothing a dependency leaves on a machine outlives its job:
+#
+#   build           installs, tests and builds; runs dependency code (npm and
+#                   pip packages), so it gets a read-only token and no secret.
+#   github-release  writes the Release (contents: write). Runs no dependency
+#                   code: it only downloads the assets `build` made and uploads
+#                   them.
+#   npm-public      the npm token. Publishes the exact `phoenixkey-sdk.tgz` from
+#                   `build`, after checking it against the `SHA256SUMS` on the
+#                   published Release, so the npm package and the Release
+#                   tarball are the same bytes.
+#
+# What this protects: the write token and the npm token never share a job with
+# dependency code. What it does not: a dependency that is malicious at build
+# time can still change what `build` produces; the lockfile (npm) and the
+# reviewed tag on main are the guard there, not this split. Actions in this
+# file are pinned by commit SHA (tag in the trailing comment).
 on:
   push:
     tags: ["v*"]
@@ -31,11 +40,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  github-release:
-    # Same runner as CI. Only tags pushed to this repository trigger this; forks cannot.
-    runs-on: [self-hosted, tiger, isolated]
+  build:
+    # Only tags pushed to this repository trigger this; forks cannot.
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -109,13 +118,38 @@ jobs:
       - name: Release assets
         run: bash scripts/release-assets.sh
 
-      - name: Keep the tested npm tarball for the npm job
+      - name: Keep the tested assets for the release jobs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: npm-tarball
-          path: release/phoenixkey-sdk.tgz
+          name: release-assets
+          path: |
+            release/phoenixkey-sdk.tgz
+            release/phoenixkey-sdk.browser.mjs
+            release/SHA256SUMS
+            release/integrity.txt
           if-no-files-found: error
           retention-days: 7
+
+  github-release:
+    needs: build
+    # No checkout, no install: this job holds a write token, so it runs only
+    # gh and coreutils on the files `build` made.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the tested assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: release
+
+      - name: Assets match their SHA256SUMS
+        working-directory: release
+        run: |
+          set -eu
+          test -s integrity.txt || { echo "integrity.txt is missing or empty"; exit 1; }
+          sha256sum -c SHA256SUMS
 
       - name: Publish GitHub Release
         env:
@@ -126,6 +160,8 @@ jobs:
           command -v gh >/dev/null || { echo "gh CLI not found on this runner"; exit 1; }
           if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
           integrity="$(cat release/integrity.txt)"
+          # An empty SRI would make the notes check below pass on any body.
+          test -n "$integrity" || { echo "release/integrity.txt is empty"; exit 1; }
           {
             echo "Install without a token:"
             echo
@@ -180,9 +216,9 @@ jobs:
 
   npm-public:
     needs: github-release
-    # GitHub-hosted on purpose: see the header. Never move this job to the
+    # GitHub-hosted on purpose: see the header. Never move this job to a
     # self-hosted runner, the npm token would then share a machine with
-    # dependency code.
+    # dependency code from earlier jobs.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -196,7 +232,7 @@ jobs:
       - name: Fetch the tested npm tarball
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: npm-tarball
+          name: release-assets
           path: ${{ runner.temp }}/npm-publish
 
       # The checksum comes from the published Release, not from the artifact,

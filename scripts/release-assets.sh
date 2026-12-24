@@ -3,8 +3,8 @@
 #
 #   phoenixkey-sdk.tgz          the npm package (`npm pack` of dist/), installable by URL
 #   phoenixkey-sdk.browser.mjs  main entry point as one self-contained, minified ES module
-#   SHA256SUMS                  sha256 of every asset
 #   integrity.txt               SRI (sha384) of phoenixkey-sdk.browser.mjs
+#   SHA256SUMS                  sha256 of the three files above
 #
 # Asset names carry no version on purpose: `releases/latest/download/<name>`
 # then always resolves, and `releases/download/v<version>/<name>` pins one.
@@ -45,8 +45,10 @@ rm -rf dist/browser
 
 # 3. checksums + SRI
 if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
-(cd "$out" && $sum phoenixkey-sdk.tgz phoenixkey-sdk.browser.mjs > SHA256SUMS)
-printf 'sha384-%s\n' "$(openssl dgst -sha384 -binary "$out/phoenixkey-sdk.browser.mjs" | openssl base64 -A)" > "$out/integrity.txt"
+sri="$(openssl dgst -sha384 -binary "$out/phoenixkey-sdk.browser.mjs" | openssl base64 -A)"
+test -n "$sri" || { echo "empty SRI for the browser module" >&2; exit 1; }
+printf 'sha384-%s\n' "$sri" > "$out/integrity.txt"
+(cd "$out" && $sum phoenixkey-sdk.tgz phoenixkey-sdk.browser.mjs integrity.txt > SHA256SUMS)
 
 ls -l "$out"
 cat "$out/SHA256SUMS" "$out/integrity.txt"
