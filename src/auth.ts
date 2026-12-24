@@ -105,6 +105,12 @@ export class AuthModule {
    * script đặt header này, nên khi chạy trong trình duyệt (`window` tồn tại)
    * tuỳ chọn vẫn được kiểm dạng nhưng KHÔNG được gửi đi.
    *
+   * Giới hạn trên Node: phiên có `Origin` bị ràng với cookie `pk_session_binding`
+   * trả ở `init`, mà `fetch` của Node không giữ cookie, nên {@link getStatus} và
+   * {@link openStream} sau đó nhận 403 mã 1416. Máy chủ Node cần tự gọi ba đường
+   * này và chuyển cookie từ lời đáp `init` sang `status`/`stream`, hoặc để trang
+   * trong trình duyệt gọi `AuthModule`.
+   *
    * @param opts.origin  `https://host[:port]`, không path/query/fragment
    *                     (`http://` chỉ nên dùng cho localhost khi phát triển).
    * @throws Error khi `origin` sai dạng (không đi mạng).
@@ -126,6 +132,8 @@ export class AuthModule {
     const sendOrigin = origin !== undefined && typeof window === "undefined";
     return this.fetch<LoginSessionInit>("/auth/session/init", {
       method: "POST",
+      // `init` đặt cookie ràng phiên với trình duyệt; `status` và `stream` phải gửi lại nó (thiếu ⟹ 1416).
+      credentials: "include",
       ...(sendOrigin ? { headers: { Origin: origin } } : {}),
     });
   }
@@ -211,6 +219,8 @@ export class AuthModule {
         token: tempToken,
         sseBaseUrl: this.sseBaseUrl,
         ...sseOpts,
+        // Sau `sseOpts`: thiếu cookie ràng phiên thì máy chủ trả 403 / 1416.
+        credentials: "include",
       },
       handlers,
     );
@@ -243,6 +253,7 @@ export class AuthModule {
   ): Promise<LoginSessionStatus> {
     return this.fetch<LoginSessionStatus>(`/auth/session/${sessionId}/status`, {
       method: "GET",
+      credentials: "include",
       bearerToken: tempToken,
     } as FetchOptions);
   }

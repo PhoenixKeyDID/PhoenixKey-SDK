@@ -31,7 +31,13 @@ export type PhoenixKeyConfig = {
   /** @default "https://api.phoenixkey.me" */
   apiBaseUrl?: string;
 
-  /** @default same as apiBaseUrl */
+  /**
+   * Phải cùng máy chủ và cùng tiền tố đường với `apiBaseUrl`: cookie ràng phiên
+   * đặt ở `init` chỉ gửi về đúng nơi đó, đặt khác đi thì `openStream()` nhận 403
+   * mã 1416.
+   *
+   * @default same as apiBaseUrl
+   */
   sseBaseUrl?: string;
 
   /** @default "mainnet". Cardano network — match với backend deploy. */

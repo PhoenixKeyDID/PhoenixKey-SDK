@@ -66,6 +66,9 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   1401: "sign_request_not_found",
   1402: "sign_request_expired",
   1403: "signature_invalid",
+  // Phiên do trình duyệt mở: thiếu cookie / cookie của trình duyệt khác.
+  1416: "session_browser_binding_missing",
+  1417: "session_browser_binding_mismatch",
   2001: "user_not_found",
   2002: "user_did_not_found",
   2003: "user_did_already_exists",
