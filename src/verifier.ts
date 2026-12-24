@@ -444,6 +444,29 @@ export type AppTokenClaims = {
   /** `authorized_keys.id` of the device key that opened the underlying session, if present. */
   key_id?: string;
   key_role: KeyRole;
+  /**
+   * Unique id of this token (`jti`, a random UUID per token). Use it to refuse
+   * a replay of the same token inside its lifetime (at most 15 minutes).
+   * Absent only on a token that did not carry one; the server sets it on every
+   * `app_token` it mints today.
+   */
+  jti?: string;
+  /**
+   * Kind of identity behind `sub` (`person`, `org`, `service`, …), signed by
+   * the server from its own record of the DID, never taken from the caller.
+   */
+  subject_type?: string;
+  /** Space-separated permissions granted to your `aud`, when the server has any configured for it. */
+  scope?: string;
+  /**
+   * Cross-app grant id (`gid`). Present only on a delegated cross-app token
+   * (minted by `POST /auth/cross-app/session` or `/refresh` from a grant the
+   * user opened earlier), never on a sign-in the user just approved on their
+   * phone. Such a token has no `nonce`. An app that needs a real user sign-in
+   * must reject a token that carries `gid`. A `gid` claim that is present but
+   * not a string fails verification with `malformed_token`; it is never dropped.
+   */
+  gid?: string;
 };
 
 export type AppTokenVerifierConfig = {
@@ -732,6 +755,19 @@ export class AppTokenVerifier {
       });
     }
 
+    // `gid` marks a delegated cross-app token, and integrators reject those in a
+    // sign-in by testing `claims.gid !== undefined`. Dropping a non-string `gid`
+    // (as the other optional claims are) would turn a cross-app token into
+    // something that reads like a sign-in, so a present `gid` of any other type
+    // (number, object, array, null) fails the whole token instead.
+    if (payload.gid !== undefined && typeof payload.gid !== "string") {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "malformed_token",
+        message: "app_token claim 'gid' is present but is not a string",
+      });
+    }
+
     return {
       iss: typeof payload.iss === "string" ? payload.iss : "",
       sub: typeof payload.sub === "string" ? payload.sub : "",
@@ -747,6 +783,10 @@ export class AppTokenVerifier {
       key_role: keyRoleFromClaim(
         typeof payload.key_role === "string" ? payload.key_role : undefined,
       ),
+      jti: typeof payload.jti === "string" ? payload.jti : undefined,
+      subject_type: typeof payload.subject_type === "string" ? payload.subject_type : undefined,
+      scope: typeof payload.scope === "string" ? payload.scope : undefined,
+      gid: payload.gid as string | undefined,
     };
   }
 

@@ -66,6 +66,16 @@ class AppTokenClaims:
     key_id: str | None
     #: Already normalised by :func:`key_role_from_claim` (unknown/absent -> ``"viewer"``).
     key_role: KeyRole
+    #: Unique id of this token (``jti``, a random UUID per token): refuse a replay inside its lifetime.
+    jti: str | None = None
+    #: Kind of identity behind ``sub`` (``person``, ``org``, ``service`` ...), signed by the server.
+    subject_type: str | None = None
+    #: Space-separated permissions granted to your ``aud``, when the server has any configured for it.
+    scope: str | None = None
+    #: Cross-app grant id (``gid``): present only on a delegated cross-app token, never on a fresh sign-in
+    #: the user approved on their phone. Reject tokens carrying it when you need a real user sign-in.
+    #: A ``gid`` claim that is present but not a string fails verification (``malformed_token``).
+    gid: str | None = None
 
 
 def _is_number(x: object) -> bool:
@@ -300,6 +310,14 @@ class AppTokenVerifier:
             v = payload.get(name)
             return v if isinstance(v, str) else None
 
+        # ``gid`` marks a delegated cross-app token, and integrators reject those in
+        # a sign-in by testing ``claims.gid is not None``. Dropping a non-string
+        # ``gid`` (as the other optional claims are) would turn a cross-app token
+        # into something that reads like a sign-in, so a present ``gid`` of any
+        # other type (number, object, array, null) fails the whole token instead.
+        if "gid" in payload and not isinstance(payload["gid"], str):
+            raise _malformed("app_token claim 'gid' is present but is not a string")
+
         iat = payload.get("iat")
         return AppTokenClaims(
             iss=s("iss"),
@@ -311,6 +329,10 @@ class AppTokenVerifier:
             nonce=opt_s("nonce"),
             key_id=opt_s("key_id"),
             key_role=key_role_from_claim(payload.get("key_role")),
+            jti=opt_s("jti"),
+            subject_type=opt_s("subject_type"),
+            scope=opt_s("scope"),
+            gid=opt_s("gid"),
         )
 
     def _resolve_pubkey(self, kid: object) -> bytes:

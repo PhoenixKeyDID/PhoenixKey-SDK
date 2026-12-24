@@ -19,7 +19,7 @@ from .errors import PhoenixKeyError
 # this from a server (or a proxy that went wrong).
 MAX_BODY_BYTES = 1 << 20
 
-USER_AGENT = "phoenixkey-sdk-python/0.2.0"
+USER_AGENT = "phoenixkey-sdk-python/0.3.0"
 
 
 @dataclass(frozen=True)

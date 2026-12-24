@@ -53,6 +53,10 @@ def test_app_token_matches_typescript(case):
         assert claims.nonce == want.get("nonce")
         assert claims.key_id == want.get("key_id")
         assert claims.key_role == want["key_role"]
+        assert claims.jti == want.get("jti")
+        assert claims.subject_type == want.get("subject_type")
+        assert claims.scope == want.get("scope")
+        assert claims.gid == want.get("gid")
     else:
         with pytest.raises(PhoenixKeyError) as ei:
             run()
@@ -177,6 +181,15 @@ def test_vector_set_is_not_vacuous():
     ):
         assert needed in codes, needed
     assert sum(1 for c in _V["app_token"] if c["expected"]["ok"]) >= 8
+
+
+@pytest.mark.parametrize(
+    "name", ["gid_number_is_rejected", "gid_object_is_rejected", "gid_array_is_rejected", "gid_null_is_rejected"]
+)
+def test_non_string_gid_fails_the_token(name):
+    # Dropping a non-string gid would let a cross-app token pass a `gid is None` sign-in check.
+    case = next(c for c in _V["app_token"] if c["name"] == name)
+    assert case["expected"] == {"ok": False, "error": {"name": "PhoenixKeyError", "code": "malformed_token", "status": 0}}
 
 
 def _valid_case():
