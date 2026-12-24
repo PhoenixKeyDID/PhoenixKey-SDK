@@ -423,11 +423,8 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    - mã `1366` (403): DID trong `aud` không phải ServiceDID (máy chủ từ chối
      mọi loại khác `SERVICE`: cá nhân, tổ chức `ORG`, `AGENT`, `DEVICE`…, kể cả DID chưa có loại) nhưng
      vẫn có mục `SsoRedirect` — chỉ còn gặp với mục khai từ trước khi máy chủ
-     chặn DID không phải ServiceDID khai `SsoRedirect`. Trang đăng nhập phoenixkey.me chưa có câu
-     riêng cho mã này, nên hiện câu mặc định của HTTP 403: `en` "Session
-     expired. Please sign in again." / `vi` "Phiên đã hết hạn. Vui lòng đăng
-     nhập lại." (khoá `errors.unauthorized`). Câu đó bảo đăng nhập lại, nhưng
-     đăng nhập lại không cứu được — lỗi nằm ở `aud` phía ứng dụng.
+     chặn DID không phải ServiceDID khai `SsoRedirect`. Đăng nhập lại không
+     cứu được: lỗi nằm ở `aud` phía ứng dụng.
 
    Trước mọi cổng, máy chủ kiểm HÌNH DẠNG yêu cầu: `aud` không khớp khuôn
    `did:phoenix:…` (chữ thường, hex), `nonce` quá 64 ký tự hoặc thiếu trường
@@ -450,6 +447,8 @@ lỗi của điều 1 mới lộ ra — đó không phải lỗi mới.
    - `service_did_not_found`, `vi`: "Ứng dụng đó chưa công bố danh tính PhoenixKey, không có chỗ nào để bàn giao phiên. Hãy báo đội làm ứng dụng."
    - `redirect_uri_mismatch`, `en`: "That app's callback address isn't listed in its PhoenixKey identity, so we stopped instead of handing over your session. Tell the app's team — signing in again won't fix it."
    - `redirect_uri_mismatch`, `vi`: "Địa chỉ gọi lại của ứng dụng đó không có trong danh tính PhoenixKey của nó, nên chúng tôi dừng lại thay vì bàn giao phiên của bạn. Hãy báo đội làm ứng dụng — đăng nhập lại không cứu được."
+   - mã `1366`, `en`: "That app is set up with an identity that isn't registered as a service, so we stopped instead of handing over your session. Tell the app's team — signing in again won't fix it."
+   - mã `1366`, `vi`: "Ứng dụng đó đang khai một danh tính không phải danh tính dịch vụ, nên chúng tôi dừng lại thay vì bàn giao phiên của bạn. Hãy báo đội làm ứng dụng — đăng nhập lại không cứu được."
 
    Gặp một trong các câu trên mà DID Document của bạn khai đúng ⟹ nhờ đội
    PhoenixKey kiểm hai chỗ. Một: vế DID trong mục cấu hình của origin bạn
