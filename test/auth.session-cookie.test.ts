@@ -50,6 +50,13 @@ it("sends the binding cookie on init, status and stream", async () => {
   ]);
 });
 
+it("keeps the cookie on the login stream when the caller overrides stream options", async () => {
+  stubBrowser();
+  const auth = new AuthModule(BASE, BASE, "example.test", () => null);
+  await auth.openStream("s", "t", { onMessage() {} }, { credentials: "omit" }).connect();
+  expect(calls).toEqual([{ url: `${BASE}/auth/session/s/stream`, credentials: "include" }]);
+});
+
 it("does not ask for credentials unless told to", async () => {
   stubBrowser();
   await new ResilientSSE({ url: "/other/stream", sseBaseUrl: BASE }, { onMessage() {} }).connect();

@@ -210,10 +210,11 @@ export class AuthModule {
     return new ResilientSSE<LoginSessionStatus>(
       {
         url: `/auth/session/${sessionId}/stream`,
-        credentials: "include",
         token: tempToken,
         sseBaseUrl: this.sseBaseUrl,
         ...sseOpts,
+        // Sau `sseOpts`: thiếu cookie ràng phiên thì máy chủ trả 403 / 1416.
+        credentials: "include",
       },
       handlers,
     );
