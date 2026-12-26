@@ -2,6 +2,18 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
+## Chưa phát hành
+
+### Sửa
+
+- `AppTokenVerifier` (TypeScript và Python): `jti` hoặc `gid` có mặt mà không phải chuỗi khác rỗng (số, đối tượng, mảng, `null`, `""`) nay làm cả token ra `malformed_token`. Trước đây `jti` sai kiểu bị bỏ lặng lẽ, bên chống dùng lại theo `jti` tưởng token không có mã; `gid: ""` được giữ nguyên, bên viết `if (claims.gid)` đọc nhầm thành lượt đăng nhập. Token do máy chủ PhoenixKey phát không đổi kết quả: `jti` luôn là UUID, và máy chủ từ chối phát `gid` trống.
+
+### Phát hành
+
+- GitHub Releases là kênh phát hành duy nhất. Bỏ job `npm-public` khỏi `release.yml`; không job nào còn đọc secret của kho. `python-test` chờ `build` xong mới chạy.
+- Phép kiểm "module trình duyệt không còn import" đọc cây cú pháp (`scripts/find-module-imports.cjs`) thay cho biểu thức chính quy, nên bắt cả ``import(`x`)``, `import(biến)` và `require("x")`.
+- Bỏ `bun.lock`: CI và bản phát hành chỉ cài từ `package-lock.json`.
+
 ## 0.11.0 — 2026-12-25
 
 ### Thêm

@@ -56,3 +56,19 @@ describe("tên tổ chức cũ và liên kết đã chết", () => {
     expect(JSON.parse(read("package.json")).homepage).not.toContain("docs.phoenixkey.me");
   });
 });
+
+describe("kênh phát hành", () => {
+  const workflows = sourceFiles(".github/workflows");
+
+  it("không workflow nào đăng lên registry npm hay đọc khoá npm", () => {
+    expect(workflows).toContain(join(".github/workflows", "release.yml"));
+    const hits = workflows.filter((f) => /\bnpm\s+publish\b|secrets\.\w*NPM|registry\.npmjs\.org/i.test(read(f)));
+    expect(hits).toEqual([]);
+  });
+
+  it("chỉ có một lockfile, đúng cái mà `npm ci` của CI đọc", () => {
+    const lockfiles = ["package-lock.json", "npm-shrinkwrap.json", "bun.lock", "bun.lockb", "yarn.lock", "pnpm-lock.yaml"];
+    const names = readdirSync(ROOT);
+    expect(lockfiles.filter((f) => names.includes(f))).toEqual(["package-lock.json"]);
+  });
+});

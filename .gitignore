@@ -44,6 +44,8 @@ CLAUDE.md
 # from the exact versions recorded there. `npm pack` never ships a lockfile.
 yarn.lock
 pnpm-lock.yaml
+bun.lock
+bun.lockb
 
 # Internal planning doc — keep local only
 PLAN.md

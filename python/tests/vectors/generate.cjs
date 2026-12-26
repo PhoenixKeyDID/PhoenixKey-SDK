@@ -609,7 +609,14 @@ async function buildTokenCases() {
   await add("server_claims_jti_subject_type_scope", {
     payload: { ...basePayload(), jti: "0b6f0c52-3f4e-4a51-9d7e-2c1a8f5e9b10", subject_type: "person", scope: "lampnet.read lampnet.write" },
   });
-  await add("server_claims_not_strings_are_dropped", { payload: { ...basePayload(), jti: 7, subject_type: ["person"], scope: null } });
+  await add("subject_type_and_scope_not_strings_are_dropped", { payload: { ...basePayload(), subject_type: ["person"], scope: null } });
+  // A present jti that is not a non-empty string fails the token (malformed_token):
+  // dropping it would switch off a relying party's replay check.
+  await add("jti_number_is_rejected", { payload: { ...basePayload(), jti: 123 } });
+  await add("jti_object_is_rejected", { payload: { ...basePayload(), jti: { id: "j-1" } } });
+  await add("jti_array_is_rejected", { payload: { ...basePayload(), jti: ["j-1"] } });
+  await add("jti_null_is_rejected", { payload: { ...basePayload(), jti: null } });
+  await add("jti_empty_string_is_rejected", { payload: { ...basePayload(), jti: "" } });
   // Delegated cross-app token (JwtServiceImpl#mintCrossAppToken): same claims plus gid, no nonce.
   await add("cross_app_token_gid", {
     payload: (() => {
@@ -618,13 +625,13 @@ async function buildTokenCases() {
       return p;
     })(),
   });
-  // A present gid of another type fails the token (malformed_token): dropping it
+  // Same rule for gid, "" included (the server never mints a blank one): dropping it
   // would let a cross-app token pass a `gid !== undefined` sign-in check.
   await add("gid_number_is_rejected", { payload: { ...basePayload(), gid: 42 } });
   await add("gid_object_is_rejected", { payload: { ...basePayload(), gid: { id: "g-1" } } });
   await add("gid_array_is_rejected", { payload: { ...basePayload(), gid: ["g-1"] } });
   await add("gid_null_is_rejected", { payload: { ...basePayload(), gid: null } });
-  await add("gid_empty_string_is_kept", { payload: { ...basePayload(), gid: "" } });
+  await add("gid_empty_string_is_rejected", { payload: { ...basePayload(), gid: "" } });
   await add("key_role_not_a_string", { payload: { ...basePayload(), key_role: 7 } });
   await add("float_iat_and_exp", { payload: { ...basePayload(), iat: 1759999990.5, exp: FIXED_NOW + 300.25 } });
   await add("aud_mismatch", { payload: { ...basePayload(), aud: "did:phoenix:svc:other" } });

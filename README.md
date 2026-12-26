@@ -6,9 +6,9 @@ Identity & auth SDK for the **MagicLamp / Aladin** ecosystem. Sign in with **fin
 
 ## Install
 
-No account and no token needed. Every release on
-[GitHub Releases](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases) carries
-the same package `npm publish` would upload, as a tarball any package manager
+No account and no token needed. The package is published on
+[GitHub Releases](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases) only,
+not on the npm registry. Every release carries it as a tarball any package manager
 installs from its address:
 
 ```bash
@@ -185,9 +185,11 @@ What the server puts in every `app_token`, and what each check above stands on:
 | `gid` | id of a cross-app grant; **only** on a delegated cross-app token, never on a sign-in | reject it in `signIn` |
 
 `jti`, `subject_type`, `scope` and `gid` are returned by `AppTokenVerifier` from
-0.11.0. A `gid` claim that is present but not a string (number, object, array, `null`)
-makes `verify` throw `PhoenixKeyError` with code `malformed_token`, so
-`claims.gid !== undefined` cannot be dodged by changing the claim's type. A Python version of the same verifier is in [`python/`](./python).
+0.11.0. A `jti` or `gid` claim that is present but is not a non-empty string (number,
+object, array, `null`, `""`) makes `verify` throw `PhoenixKeyError` with code
+`malformed_token`, so neither `claims.gid !== undefined` nor a replay check on
+`claims.jti` can be dodged by changing the claim's type (in 0.11.0 only a non-string
+`gid` did; a non-string `jti` was dropped). A Python version of the same verifier is in [`python/`](./python).
 
 **A token with `gid` is not a sign-in.** The server mints a second kind of
 `app_token` (same `type: "app"`, same claims, plus `gid`, and no `nonce`) for

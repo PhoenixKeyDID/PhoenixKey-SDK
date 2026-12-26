@@ -62,7 +62,7 @@ jobs:
         run: npm run build
 
       # Bản dựng phải ra đủ ba dạng cho CẢ HAI đầu vào công bố trong
-      # `package.json#exports`. Thiếu một tệp thì `npm publish` vẫn chạy, và
+      # `package.json#exports`. Thiếu một tệp thì `npm pack` vẫn chạy, và
       # người tích hợp mới là người phát hiện — muộn hơn hẳn.
       - name: Soát bản dựng ra đủ tệp
         run: |
