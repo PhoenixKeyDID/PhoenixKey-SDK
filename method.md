@@ -126,22 +126,22 @@ the following context:
   "securityLevel": "Biometric_Hardware",
   "verificationMethod": [
     {
-      "id": "did:phoenix:GENESIS:HASH#hw-key-1",
+      "id": "did:phoenix:GENESIS:HASH#device-key",
       "type": "EcdsaSecp256r1VerificationKey2019",
       "controller": "did:phoenix:GENESIS:HASH",
       "publicKeyMultibase": "z..."
     },
     {
-      "id": "did:phoenix:GENESIS:HASH#taad-key-1",
+      "id": "did:phoenix:GENESIS:HASH#controller-key",
       "type": "Ed25519VerificationKey2020",
       "controller": "did:phoenix:GENESIS:HASH",
       "publicKeyMultibase": "z..."
     }
   ],
-  "authentication":        ["did:phoenix:GENESIS:HASH#hw-key-1"],
-  "assertionMethod":       ["did:phoenix:GENESIS:HASH#hw-key-1"],
-  "capabilityInvocation":  ["did:phoenix:GENESIS:HASH#taad-key-1"],
-  "capabilityDelegation":  ["did:phoenix:GENESIS:HASH#taad-key-1"],
+  "authentication":        ["did:phoenix:GENESIS:HASH#device-key"],
+  "assertionMethod":       ["did:phoenix:GENESIS:HASH#controller-key"],
+  "capabilityInvocation":  ["did:phoenix:GENESIS:HASH#controller-key"],
+  "capabilityDelegation":  ["did:phoenix:GENESIS:HASH#controller-key"],
   "service": [
     {
       "id": "did:phoenix:GENESIS:HASH#taad",
@@ -155,6 +155,12 @@ the following context:
   ]
 }
 ```
+
+`#device-key` signs in; `#controller-key` signs credentials and holds the two capability
+relationships. Section 4 says which key each operation on the DID needs. A document
+without a controller key has an empty `assertionMethod`, and `#device-key` takes the two
+capability relationships. The numeric codes for signature purposes and key algorithms are in
+[`signature-codes.md`](./signature-codes.md).
 
 Non-human DIDs (OrgDID, DeviceDID, etc.) use the same structure with the owner's DID as `controller` and method-appropriate verification methods. Full examples: https://phoenixkey.me/did-method/v1/examples
 
@@ -206,7 +212,7 @@ Submit a Cardano transaction setting `revoked_ms` in the TAAD datum. Requires cu
 
 ## 5. Security Considerations
 
-- **Hardware-bound keys.** The `hw-key` private key is generated in and permanently bound to a device Secure Enclave (Apple SEP / Android StrongBox). It cannot be exported.
+- **Hardware-bound keys.** The private key behind a PersonDID's `#device-key` is generated in and permanently bound to a device Secure Enclave (Apple SEP / Android StrongBox). It cannot be exported.
 - **Replay prevention.** Every TAAD state transition increments a monotonic sequence number enforced by the on-chain validator. Transactions with `seq ≤ on-chain seq` are rejected.
 - **Guardian suspension.** Guardians may suspend a DID, but cancel and recovery operations bypass the suspension check, preventing permanent lockout.
 - **Recovery security.** No PPT adversary can forge a valid key-rotation transaction without the current hardware key, a threshold of guardian signatures, or breaking Ed25519 / BLAKE2b-256.
