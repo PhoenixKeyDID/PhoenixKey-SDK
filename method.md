@@ -156,7 +156,8 @@ the following context:
 }
 ```
 
-`#device-key` signs in; `#controller-key` signs credentials and controls the DID. A document
+`#device-key` signs in; `#controller-key` signs credentials and holds the two capability
+relationships. Section 4 says which key each operation on the DID needs. A document
 without a controller key has an empty `assertionMethod`, and `#device-key` takes the two
 capability relationships. The numeric codes for signature purposes and key algorithms are in
 [`signature-codes.md`](./signature-codes.md).

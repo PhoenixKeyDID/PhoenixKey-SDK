@@ -404,7 +404,8 @@ yet, opt in explicitly with `new PhoenixKeyVerifier({ acceptLegacyEnvelope: true
 `r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`).
 
 A protocol that puts a signature purpose or a key algorithm in its signed bytes uses the fixed
-numbers in [`signature-codes.md`](./signature-codes.md).
+numbers in [`signature-codes.md`](./signature-codes.md). `PhoenixKeyVerifier` does not apply
+the suite rules in that file: it checks P-256 only, and accepts DER and any `s`.
 
 ### Revoked keys are rejected (v0.4.0+)
 

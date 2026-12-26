@@ -6,6 +6,9 @@ This file is the registry of two `u16` codes that verifiers put inside the bytes
 - the **purpose code** says what a signature is for;
 - the **suite code** says which algorithm the key belongs to.
 
+This file fixes the codes and the key bytes. How a key fingerprint is computed is defined by
+the protocol that uses it.
+
 Both are encoded as two bytes, big-endian (`0x0001` is `00 01`).
 
 ## Rules
@@ -54,17 +57,22 @@ relationship. The relationships themselves are defined by
 signature that was crafted on purpose. Here a verifier:
 
 - rejects `S ≥ L`, and any `A` or `R` that is not a canonical point encoding;
-- rejects a public key `A` of small order;
+- rejects a public key `A` of small order, and an `R` of small order;
 - checks the equation without the cofactor, `[S]B = R + [k]A`. Some libraries multiply both
-  sides by 8, so check which one yours does.
+  sides by 8, so check which one yours does. `@noble/curves` is one of them, and its default
+  settings also accept a small-order `A`, so this suite needs checks around it.
 
-`ECDSA_P256` is ECDSA over P-256 with SHA-256 (ES256). Two details matter for
+`ECDSA_P256` is ECDSA over P-256 with SHA-256 (ES256). Three details matter for
 interoperability:
 
 - **Low-S only.** A signature with `s > n/2` is rejected; the verifier does not normalize
-  it. Secure Enclave and Android Keystore return DER with any `s`, so the signer converts
-  DER to `r ‖ s` and replaces `s` with `n − s` when `s > n/2`. Many libraries accept both
-  forms, so check this separately, before verifying.
+  it. Secure Enclave and Android Keystore return DER with any `s`, so the signer must
+  convert DER to `r ‖ s` and replace `s` with `n − s` when `s > n/2`. Many libraries accept
+  both forms, so check this separately, before verifying.
+- **The PhoenixKey app does not convert yet.** Today it sends the DER signature as the chip
+  returns it, and `s` is high about half of the time. The conversion is tracked in
+  [PhoenixKey-Core#523](https://github.com/PhoenixKeyDID/PhoenixKey-Core/issues/523). Do not
+  put this suite in front of users before that issue is closed.
 - **Fingerprints use the compressed key.** The DID document may carry the same key in
   another encoding. Convert it to the 33-byte form first, so one key has one fingerprint.
 
@@ -87,9 +95,12 @@ that key. Never infer the suite from the purpose:
 | `Ed25519VerificationKey2020` | `ED25519` (`0x0301`) |
 | anything else | reject |
 
-A person's `#device-key` is a P-256 key held by the phone. A child DID, such as a service or
-a device, may have an Ed25519 `#device-key`. Reject the signature when its suite does not
-match the key type.
+Read the type from the document; do not infer it from the kind of DID. The phone app creates
+P-256 keys, and a child DID, such as a service or a device, may have an Ed25519 `#device-key`.
+Reject the signature when its suite does not match the key type.
+
+`PhoenixKeyVerifier` in this SDK does not implement these suites. It checks P-256 only and
+accepts DER and any `s`; for an Ed25519 `#device-key` it answers `signature_invalid`.
 
 `#controller-key` is also Ed25519, but it is not listed under `authentication`, so it does
 not sign in. See the example document in [`method.md`](./method.md#3-did-document), section 3.
