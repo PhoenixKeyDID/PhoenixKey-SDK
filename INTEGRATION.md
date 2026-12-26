@@ -148,7 +148,9 @@ Hai vectơ để đối chiếu bộ dựng của bạn:
 
 `key_type` và `purpose` chỉ tính là có khi khác rỗng. `device_class` và `enrollment_offer_id` tính là có ngay khi trường xuất hiện trong thân yêu cầu, kể cả `""`: không dùng thì bỏ hẳn trường đó.
 
-**Khoá mới tự ký để chứng minh có khoá bí mật** (trường `new_key_signature`). Chữ ký sai luôn trả 403 mã `2027`. Thiếu chữ ký thì các khuôn `…_POP_V1:` luôn từ chối, còn các khuôn `PHOENIXKEY_KEY_ACCEPT…:` chỉ từ chối khi máy chủ bật `require_new_key_proof` (đọc ở `GET /api/v1/public/flags`). Luôn gửi chữ ký, và đừng coi một khoá đã gắn là bằng chứng rằng khoá đó từng tự ký. Khuôn phụ thuộc loại DID và loại khoá:
+**Khoá mới tự ký để chứng minh có khoá bí mật** (trường `new_key_signature`). Chữ ký sai trả HTTP 403 mã `2027`. Ngoại lệ là ghép thiết bị không màn hình (`/device/enrollment-offers…`, trường tên `device_signature`): chữ ký sai trả HTTP 400 mã `5320`, cùng câu trả lời với `offer_id` không tồn tại.
+
+Thiếu chữ ký thì các khuôn `…_POP_V1:` luôn từ chối. Các khuôn `PHOENIXKEY_KEY_ACCEPT…:` chỉ từ chối khi máy chủ bật `require_new_key_proof` (đọc ở `GET /api/v1/public/flags`), trừ một ca: chủ là tổ chức có ngưỡng ký thì tạo ServiceDID (hay DID con nào khác) luôn đòi `new_key_signature`, bất kể cờ. Luôn gửi chữ ký, và đừng coi một khoá đã gắn là bằng chứng rằng khoá đó từng tự ký. Khuôn phụ thuộc loại DID và loại khoá:
 
 | Việc | Tiền tố | Các trường |
 |---|---|---|

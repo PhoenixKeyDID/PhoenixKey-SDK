@@ -18,6 +18,20 @@ _HEX_RE = re.compile(r"^[0-9a-fA-F]*$")
 # Order of the P-256 group.
 _P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 
+# The field prime of Curve25519.
+_ED25519_P = 2**255 - 19
+# The y coordinate of every point of small order (order 1, 2, 4 and 8). Two points
+# that differ only in the sign of x share a y, so five values cover all eight points.
+_ED25519_SMALL_ORDER_Y = frozenset(
+    {
+        0,
+        1,
+        _ED25519_P - 1,
+        2707385501144840649318225287225658788936804267575313519463743609750303402022,
+        55188659117513257062467267217118295137698188065244968500265048394206261417927,
+    }
+)
+
 
 class HexLengthError(ValueError):
     """Odd-length hex. The message matches the TypeScript SDK's, which surfaces it in ``reason``."""
@@ -69,7 +83,20 @@ def p256_verify_sha256(signature: bytes, message: bytes, public_key: bytes) -> b
 
 
 def ed25519_verify(signature: bytes, message: bytes, public_key: bytes) -> bool:
-    """Ed25519 (RFC 8032). Returns False for any malformed input."""
+    """Strict Ed25519 (RFC 8032): the same acceptance rule as the TypeScript SDK.
+
+    OpenSSL refuses a non-canonical ``R`` and ``S >= L`` and checks the equation without
+    the cofactor, but it accepts a public key of small order or in a non-canonical
+    encoding. Those are refused here first. Returns False for any malformed input.
+    """
+    if len(public_key) != 32:
+        return False
+    encoded = int.from_bytes(public_key, "little")
+    y = encoded & (2**255 - 1)
+    # A small-order y also covers "x = 0 with the sign bit set", the other
+    # non-canonical form: x is 0 only for y = 1 and y = p - 1.
+    if y >= _ED25519_P or y in _ED25519_SMALL_ORDER_Y:
+        return False
     try:
         Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
         return True

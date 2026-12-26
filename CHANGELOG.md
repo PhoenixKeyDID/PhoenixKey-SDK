@@ -16,6 +16,8 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - `INTEGRATION.md`: tạo DID người dùng theo ba bước `/identity/genesis/*`; `POST /identity/register` đã ngừng (410, mã `5211`).
 - `INTEGRATION.md` mục 4.2 và `python/README.md`: mẫu nhận `app_token` thêm hai phép kiểm mà `verify()` không làm thay: từ chối thẻ có `gid` (thẻ uỷ quyền xuyên ứng dụng, không phải lượt đăng nhập) và từ chối `jti` thiếu hoặc đã dùng ([#82](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/82)).
 - `signature-codes.md`: nói rõ `@noble/curves` luôn nhân hệ số 8 và không từ chối `R` bậc nhỏ, nên bên kiểm phải truyền `zip215: false` và tự thêm hai phép kiểm đó.
+- `AppTokenVerifier` (TypeScript và Python): hai gói dùng chung một luật Ed25519 nghiêm (RFC 8032). TypeScript nay truyền `zip215: false` và kiểm phương trình không nhân hệ số 8; Python nay từ chối khoá công khai bậc nhỏ hoặc mã hoá không chính tắc. Thẻ do bộ ký Ed25519 chuẩn tạo ra, như máy chủ PhoenixKey, không bị ảnh hưởng. Có vectơ dùng chung mà phép kiểm TypeScript cũ từng nhận ([#84](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/84)).
+- `INTEGRATION.md`: chữ ký sai khi ghép thiết bị không màn hình trả HTTP 400 mã `5320`, không phải 403 mã `2027`; tạo DID con do tổ chức ký ngưỡng làm chủ luôn đòi `new_key_signature` ([#84](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/84)).
 
 ### Phát hành
 
@@ -24,6 +26,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - Phép kiểm "module trình duyệt không còn import" đọc cây cú pháp (`scripts/find-module-imports.cjs`) thay cho biểu thức chính quy. Bắt ``import(`x`)``, `import(biến)`; mọi chỗ dùng tên `require`, `createRequire`, `importScripts`, `Worker`, `SharedWorker`, `serviceWorker`, `addModule`, kể cả gán sang tên khác, bọc trong ngoặc hay viết thành khoá chuỗi hằng (`globalThis["require"]`); `import.meta.resolve`; và mọi lời gọi có `import.meta.url` ở bất kỳ đâu trong đối số thứ hai trở đi, kể cả bọc trong chuỗi mẫu hay lời gọi khác. Không bắt tên ghép lúc chạy, `import.meta.url` cất vào biến trước, `eval` hay thẻ `<script>` chèn vào trang. Tệp không đọc hoặc không phân tích được cho mã thoát 2, khác mã 1 của tệp còn import. CI của PR cũng dựng và kiểm module này, không đợi tới lúc phát hành (#80).
 - `package.json` mang `"private": true`: `npm publish` gõ tay bị npm từ chối. Cài từ tarball của GitHub Releases không đổi.
 - Bài kiểm workflow nhận thêm các đường đăng gói gián tiếp (`npm run release`, `semantic-release`, `lerna publish`, `changesets/action`, lệnh ngắt dòng bằng `\`), `toJSON(secrets)` và quyền `id-token`.
+- Bài kiểm workflow đọc YAML đã phân tích: khối gập (`>`) được đọc thành một lệnh, chú thích bị bỏ qua, `id-token: none` không còn bị báo. Bắt thêm `npx np` và lệnh đăng gói giấu trong script của `package.json` hoặc trong `scripts/`. Phép tìm secret chạy trong thời gian tuyến tính và không bị `}}` nằm trong chuỗi hằng đánh lừa ([#84](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/84)).
 - Bỏ `.npmrc` của kho (trỏ GitHub Packages): không phụ thuộc nào nằm trong scope đó.
 - Bỏ `bun.lock`: CI và bản phát hành chỉ cài từ `package-lock.json`.
 

@@ -203,9 +203,9 @@ response at all.
 
 Every case in `tests/vectors/vectors.json` gives the same result as the TypeScript code.
 Outside those vectors the two differ in the places below. Most are on input the TypeScript
-types forbid, where this package fails closed with `valid=False` and a `reason`; the exceptions
-(valid input that behaves differently) are the stricter Ed25519 and the integers an intent may
-hold (see the `verify_intent` bullet).
+types forbid, where this package fails closed with `valid=False` and a `reason`; the exception
+(valid input that behaves differently) is the integers an intent may hold (see the
+`verify_intent` bullet).
 For the kinds of bad input named below, the verify methods return a failed result instead
 of raising.
 
@@ -259,8 +259,9 @@ of raising.
   U+FFFD. No key gets through because of that: `x` must still be strict base64url.
 * The detail text of `resolve_failed: ...` (network errors, unparseable JSON) differs by
   runtime. The prefix and the error `code` are the same.
-* Ed25519 uses OpenSSL (RFC 8032). The TypeScript library accepts a few non-canonical
-  encodings (ZIP-215) that OpenSSL refuses; Python is the stricter of the two.
+* Ed25519 is not a difference: both packages apply the same strict RFC 8032 rule to an
+  `app_token`. They refuse a non-canonical encoding of the key or of `R`, a key of small
+  order and `S >= L`, and check the equation without the cofactor.
 * `canonical_json_bytes` raises `TypeError` for types JSON cannot represent (and for non-string
   keys) instead of printing `null`.
 

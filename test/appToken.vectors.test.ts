@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { join } from "path";
+import { ed25519 } from "@noble/curves/ed25519";
 import { AppTokenVerifier } from "../src/verifier";
 import { PhoenixKeyError } from "../src/types";
 
@@ -92,4 +93,29 @@ describe("AppTokenVerifier — shared vectors", () => {
       expect(c?.expected).toEqual({ ok: false, error: { name: "PhoenixKeyError", code: "malformed_token", status: 0 } });
     },
   );
+
+  // Strict Ed25519. Each of these passes `ed25519.verify` with the library default,
+  // so a verifier that drops the strict options would accept it.
+  const libraryDefaultAccepts = (c: AppTokenCase): boolean => {
+    const [h, p, s] = c.token.split(".");
+    const { x } = (JSON.parse(c.jwks_response.body) as { keys: { x: string }[] }).keys[0];
+    const bytes = (b64url: string) => new Uint8Array(Buffer.from(b64url, "base64url"));
+    return ed25519.verify(bytes(s), new Uint8Array(Buffer.from(`${h}.${p}`)), bytes(x));
+  };
+
+  it.each([
+    ...Array.from({ length: 8 }, (_, i) => `ed25519_small_order_key_${i}`),
+    "ed25519_non_canonical_key_y_plus_p",
+    "ed25519_non_canonical_key_sign_of_zero",
+    "ed25519_non_canonical_r",
+    "ed25519_r_with_torsion_needs_cofactor",
+  ])("%s is refused, though the library default accepts it", (name) => {
+    const c = vectors.app_token.find((x) => x.name === name)!;
+    expect(libraryDefaultAccepts(c)).toBe(true);
+    expect(c.expected).toEqual({ ok: false, error: { name: "PhoenixKeyError", code: "signature_invalid", status: 0 } });
+  });
+
+  it("ed25519_plain_r_ok is accepted: the same construction with nothing wrong in it", () => {
+    expect(vectors.app_token.find((x) => x.name === "ed25519_plain_r_ok")?.expected.ok).toBe(true);
+  });
 });
