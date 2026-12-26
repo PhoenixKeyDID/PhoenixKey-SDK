@@ -54,7 +54,9 @@ describe("INTEGRATION.md — mã lỗi của bước đổi thẻ", () => {
 
   it("1366 có câu riêng cho người dùng, không còn xếp vào ca \"phiên đã hết hạn\"", () => {
     expect(bullet("   - mã `1366`, `en`")).toContain("isn't registered as a service");
+    expect(bullet("   - mã `1366`, `en`")).toContain("signing in again won't fix it");
     expect(bullet("   - mã `1366`, `vi`")).toContain("không phải danh tính dịch vụ");
+    expect(bullet("   - mã `1366`, `vi`")).toContain("đăng nhập lại không cứu được");
     expect(bullet("   - mã `1366` (403)")).not.toMatch(/phiên đã hết hạn/i);
     const start = DOC.indexOf('vẫn bị báo "phiên đã hết hạn"');
     expect(start).toBeGreaterThan(0);

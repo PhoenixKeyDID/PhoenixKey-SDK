@@ -12,7 +12,8 @@ interface AppTokenCase {
   token: string;
   mode: string;
   expected_aud: string | null;
-  pinned_thumbprints: string[] | null;
+  // `unknown`: the vectors also carry invalid lists (a bare string, `[123]`).
+  pinned_thumbprints: unknown;
   warnings_emitted: number;
   jwks_response: { status: number; body: string };
   exchanges: { url: string }[];
@@ -29,6 +30,9 @@ describe("AppTokenVerifier — shared vectors", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("has cases to replay", () => {
+    // A floor, not the exact count: `it.each` over a file that lost cases would
+    // still be green. 100 was the exact count when this replay was written; adding
+    // cases does not touch it, and lowering it means cases were removed on purpose.
     expect(vectors.app_token.length).toBeGreaterThanOrEqual(100);
   });
 
@@ -37,7 +41,11 @@ describe("AppTokenVerifier — shared vectors", () => {
     const urls: string[] = [];
     jest.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       urls.push(String(input));
-      return new Response(c.jwks_response.body, { status: c.jwks_response.status });
+      // Same header as the scripted `fetch` in generate.cjs.
+      return new Response(c.jwks_response.body, {
+        status: c.jwks_response.status,
+        headers: { "Content-Type": "application/json" },
+      });
     });
     const warnings: string[] = [];
 
@@ -46,7 +54,7 @@ describe("AppTokenVerifier — shared vectors", () => {
       const verifier = new AppTokenVerifier({
         phoenixkeyApiUrl: vectors.meta.api_url,
         onWarning: (m) => warnings.push(m),
-        ...(c.pinned_thumbprints === null ? {} : { pinnedJwkThumbprints: c.pinned_thumbprints }),
+        ...(c.pinned_thumbprints === null ? {} : { pinnedJwkThumbprints: c.pinned_thumbprints as string[] }),
       });
       const claims =
         c.mode === "verify"

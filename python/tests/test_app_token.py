@@ -330,6 +330,28 @@ def test_jwks_body_with_non_standard_json_constant_is_not_cached_as_jwks():
     assert ei.value.code == "jwks_fetch_failed" and len(calls) == 1
 
 
+@pytest.mark.parametrize("damage", ["bom", "invalid_utf8"])
+def test_jwks_body_with_bom_or_invalid_utf8_is_a_fetch_failure(damage):
+    # Pins the difference from TypeScript stated in README.md. Both bodies carry the
+    # real key and are readable by a lenient decoder ("utf-8-sig", errors="replace"),
+    # so a looser decode makes verify() succeed and this test fail.
+    case = _valid_case()
+    good = case["jwks_response"]["body"].encode("utf-8")
+    body = b"\xef\xbb\xbf" + good if damage == "bom" else b'{"note":"\xff",' + good[1:]
+    calls: list[str] = []
+
+    def fetch(url, headers):
+        calls.append(url)
+        return HttpResponse(200, body)
+
+    v = AppTokenVerifier(
+        _V["meta"]["api_url"], fetch=fetch, clock=lambda: case["now"], on_warning=lambda m: None
+    )
+    with pytest.raises(PhoenixKeyError) as ei:
+        v.verify(case["token"], case["expected_aud"])
+    assert ei.value.code == "jwks_fetch_failed" and len(calls) == 1
+
+
 # A deeply nested or NaN-bearing header is parsed before the signature is
 # checked; both must come back as malformed_token, never as a raw exception.
 
