@@ -42,15 +42,8 @@ jobs:
       # phụ thuộc. `--ignore-scripts`: không chạy script cài nào của phụ thuộc;
       # script duy nhất trong cây (postinstall của esbuild) chỉ là bước kiểm
       # tuỳ chọn, tệp nhị phân của nền tảng tới từ optionalDependency.
-      #
-      # `NPM_TOKEN` rỗng là CỐ Ý: `.npmrc` có dòng thay thế biến cho registry
-      # GitHub Packages của scope `@phoenixkeydid`. Không phụ thuộc nào của kho
-      # nằm trong scope đó, nên lượt cài không cần thẻ; đặt rỗng để npm không
-      # cảnh báo biến chưa khai.
       - name: Cài phụ thuộc
         run: npm ci --ignore-scripts --no-audit --no-fund
-        env:
-          NPM_TOKEN: ""
 
       - name: Kiểm kiểu (tsc --noEmit)
         run: npm run typecheck
@@ -62,7 +55,7 @@ jobs:
         run: npm run build
 
       # Bản dựng phải ra đủ ba dạng cho CẢ HAI đầu vào công bố trong
-      # `package.json#exports`. Thiếu một tệp thì `npm publish` vẫn chạy, và
+      # `package.json#exports`. Thiếu một tệp thì `npm pack` vẫn chạy, và
       # người tích hợp mới là người phát hiện — muộn hơn hẳn.
       - name: Soát bản dựng ra đủ tệp
         run: |
@@ -74,6 +67,12 @@ jobs:
             test -s "$f" || { echo "THIẾU hoặc rỗng: $f"; exit 1; }
             echo "OK: $f"
           done
+
+      # Cùng kịch bản với `release.yml`: module trình duyệt còn import thì đỏ ở PR,
+      # không đợi tới lúc đẩy thẻ phát hành.
+      - name: Dựng thử và kiểm các tệp của bản phát hành
+        if: matrix.node == '22'
+        run: bash scripts/release-assets.sh
 
       # Vectơ của bản Python sinh từ `src/` (generate.cjs tự biên dịch): lệch
       # nghĩa là hai SDK trả kết quả khác nhau cho cùng một đầu vào.

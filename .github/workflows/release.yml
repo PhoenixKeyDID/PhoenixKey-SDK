@@ -5,10 +5,8 @@ name: Release
 # tarball installable by URL, a self-contained browser module, checksums and
 # the browser module's SRI value. See README "Install".
 #
-# Publishing to the public npm registry is a second, optional job. It runs only
-# when the repository has an `NPM_TOKEN` secret (an npm automation token with
-# publish rights on the `@phoenixkeydid` scope at registry.npmjs.org). Without
-# that secret it reports "skipped" and the release above is unaffected.
+# GitHub Releases are the only channel: nothing here publishes to an npm registry,
+# and no job reads a repository secret.
 #
 # Three jobs, each on a fresh GitHub-hosted runner (one VM per job, discarded
 # afterwards), so nothing a dependency leaves on a machine outlives its job:
@@ -22,17 +20,13 @@ name: Release
 #   github-release  writes the Release (contents: write). Runs no dependency
 #                   code: it only downloads the assets `build` made and uploads
 #                   them.
-#   npm-public      the npm token. Publishes the exact `phoenixkey-sdk.tgz` from
-#                   `build`, after checking it against the `SHA256SUMS` on the
-#                   published Release, so the npm package and the Release
-#                   tarball are the same bytes.
 #
-# What this protects: the write token and the npm token never share a job with
-# dependency code. What it does not: a dependency that is malicious at build
-# time can still change what `build` produces; the lockfile (npm) and the
-# reviewed tag on main are the guard there, not this split. Unpinned pip packages
-# never run in `build`, so they cannot reach the published files. Actions in this
-# file are pinned by commit SHA (tag in the trailing comment).
+# What this protects: the write token never shares a job with dependency code.
+# What it does not: a dependency that is malicious at build time can still change
+# what `build` produces; the lockfile (npm) and the reviewed tag on main are the
+# guard there, not this split. Unpinned pip packages never run in `build`, so they
+# cannot reach the published files. Actions in this file are pinned by commit SHA
+# (tag in the trailing comment).
 on:
   push:
     tags: ["v*"]
@@ -88,12 +82,9 @@ jobs:
       # `^` range resolves to on release day. --ignore-scripts: no dependency
       # install script runs here; the only one in the tree (esbuild's
       # postinstall) is an optional check, its platform binary comes from an
-      # optionalDependency. NPM_TOKEN is empty on purpose, same as ci.yml (the
-      # repository .npmrc substitutes it).
+      # optionalDependency.
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
-        env:
-          NPM_TOKEN: ""
 
       - name: Typecheck
         run: npm run typecheck
@@ -128,7 +119,9 @@ jobs:
 
   python-test:
     # Separate runner, no artifact upload: whatever pip installs here cannot
-    # change the files `build` publishes.
+    # change the files `build` publishes. Waits for `build`, so a tag that does not
+    # build never starts this runner.
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -231,58 +224,3 @@ jobs:
           else
             echo "Release $GITHUB_REF_NAME already carries identical assets; nothing uploaded."
           fi
-
-  npm-public:
-    needs: github-release
-    # GitHub-hosted on purpose: see the header. Never move this job to a
-    # self-hosted runner, the npm token would then share a machine with
-    # dependency code from earlier jobs.
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # npm provenance: the OIDC token proves which workflow built the package.
-      id-token: write
-    steps:
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
-
-      - name: Fetch the tested npm tarball
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: release-assets
-          path: ${{ runner.temp }}/npm-publish
-
-      # The checksum comes from the published Release, not from the artifact,
-      # so what goes to npm is checked against what people download.
-      - name: Tarball matches the Release checksum
-        working-directory: ${{ runner.temp }}/npm-publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -eu
-          sums="$RUNNER_TEMP/release-sums"
-          rm -rf "$sums" && mkdir -p "$sums"
-          gh release download "$GITHUB_REF_NAME" -p SHA256SUMS -D "$sums"
-          test "$(grep -c ' phoenixkey-sdk.tgz$' "$sums/SHA256SUMS")" = 1 \
-            || { echo "Release SHA256SUMS has no single line for phoenixkey-sdk.tgz"; exit 1; }
-          grep ' phoenixkey-sdk.tgz$' "$sums/SHA256SUMS" | sha256sum -c -
-
-      - name: Publish to registry.npmjs.org (only with an NPM_TOKEN secret)
-        working-directory: ${{ runner.temp }}/npm-publish
-        env:
-          NPM_PUBLIC_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -eu
-          if [ -z "$NPM_PUBLIC_TOKEN" ]; then
-            echo "skipped: no NPM_TOKEN secret in this repository"
-            exit 0
-          fi
-          # The token goes through a user config file, not the command line;
-          # npm expands ${NPM_PUBLIC_TOKEN} itself when it reads the file.
-          printf '//registry.npmjs.org/:_authToken=${NPM_PUBLIC_TOKEN}\n' > "$RUNNER_TEMP/npmrc-public"
-          trap 'rm -f "$RUNNER_TEMP/npmrc-public"' EXIT
-          npm publish ./phoenixkey-sdk.tgz --provenance --access public --ignore-scripts \
-            --userconfig "$RUNNER_TEMP/npmrc-public" \
-            "--@phoenixkeydid:registry=https://registry.npmjs.org/"
