@@ -434,7 +434,24 @@ import { AppTokenVerifier } from "@phoenixkeydid/phoenixkey-sdk/verifier";
 const claims = await new AppTokenVerifier().verify(appToken, MY_SERVICE_DID);
 // claims.sub = DID người dùng. ĐÂY mới là nguồn đáng tin — không phải
 // `handoff.userDid`, thứ chưa có chữ ký nào bảo vệ.
+
+// `verify()` chỉ kiểm chữ ký, hạn và `aud`. Hai phép kiểm sau là việc của bạn:
+// (a) thẻ có `gid` là thẻ uỷ quyền xuyên ứng dụng, KHÔNG phải một lượt đăng nhập
+if (claims.gid !== undefined) throw new Error("thẻ uỷ quyền, không phải đăng nhập");
+// (b) mỗi thẻ đăng nhập một lần: nhớ `jti` tới `exp`, từ chối lần thứ hai
+if (!claims.jti || !(await rememberOnce(claims.jti, claims.exp))) {
+  throw new Error("thẻ thiếu jti hoặc đã dùng");
+}
 ```
+
+`rememberOnce(jti, exp)` là hàm của bạn: ghi `jti` nếu chưa có và trả `true`, đã có
+thì trả `false`, trong **một** bước nguyên tử (Redis `SET … NX EXAT <exp>`, hoặc cột
+`UNIQUE` trong cơ sở dữ liệu). Bỏ (a) thì một ứng dụng khác mà người dùng từng liên
+kết có thể đăng nhập thay họ khi họ không duyệt gì trên điện thoại. Bỏ (b) thì ai
+nhặt được thẻ còn dùng lại được tới 15 phút. Mẫu `signIn` đủ mọi phép kiểm (thêm
+`iss`, `subject_type`, quyền theo `key_role`) ở
+[README, mục 3](README.md#3-verify-the-app_token-your-server); bản Python ở
+[python/README.md](python/README.md#verify-an-app_token).
 
 > **⚠ Đổi từ 0.7.0 — phá vỡ tương thích.** Tham số thứ hai (`MY_SERVICE_DID`)
 > nay **bắt buộc**. Trước đó nó tuỳ chọn, và bỏ quên là tắt luôn phép kiểm

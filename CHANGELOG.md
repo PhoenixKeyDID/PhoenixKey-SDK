@@ -14,6 +14,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - `method.md` mục 3: tên khoá trong tài liệu DID mẫu theo đúng máy chủ đang trả (`#device-key`, `#controller-key`), và `assertionMethod` trỏ `#controller-key`.
 - `AppTokenVerifier` (TypeScript và Python): `jti` hoặc `gid` có mặt mà không phải chuỗi khác rỗng (số, đối tượng, mảng, `null`, `""`) nay làm cả token ra `malformed_token`. Trước đây `jti` sai kiểu bị bỏ lặng lẽ, bên chống dùng lại theo `jti` tưởng token không có mã; `gid: ""` được giữ nguyên, bên viết `if (claims.gid)` đọc nhầm thành lượt đăng nhập. Token do máy chủ PhoenixKey phát không đổi kết quả: `jti` luôn là UUID, và máy chủ từ chối phát `gid` trống.
 - `INTEGRATION.md`: tạo DID người dùng theo ba bước `/identity/genesis/*`; `POST /identity/register` đã ngừng (410, mã `5211`).
+- `INTEGRATION.md` mục 4.2 và `python/README.md`: mẫu nhận `app_token` thêm hai phép kiểm mà `verify()` không làm thay: từ chối thẻ có `gid` (thẻ uỷ quyền xuyên ứng dụng, không phải lượt đăng nhập) và từ chối `jti` thiếu hoặc đã dùng ([#82](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/82)).
 - `signature-codes.md`: nói rõ `@noble/curves` luôn nhân hệ số 8 và không từ chối `R` bậc nhỏ, nên bên kiểm phải truyền `zip215: false` và tự thêm hai phép kiểm đó.
 
 ### Phát hành
