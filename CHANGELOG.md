@@ -29,6 +29,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - Bài kiểm workflow đọc YAML đã phân tích: khối gập (`>`) được đọc thành một lệnh, chú thích bị bỏ qua, `id-token: none` không còn bị báo. Bắt thêm `npx np` và lệnh đăng gói giấu trong script của `package.json` hoặc trong `scripts/`. Phép tìm secret chạy trong thời gian tuyến tính và không bị `}}` nằm trong chuỗi hằng đánh lừa ([#84](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/84)).
 - Mức tối thiểu của `@noble/curves` nâng từ 1.6.0 lên 1.9.7, bản mà luật Ed25519 nghiêm đã được kiểm. `js-yaml` khai thẳng trong `devDependencies` ([#87](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/87)).
 - Bài kiểm workflow đọc thêm `.github/actions`, tên job, `pnpx np`, `np` trong dấu backtick hay `$(…)`, `secrets: inherit` viết hoa và secret nằm ở khoá YAML ([#87](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/87)).
+- Bài kiểm workflow đọc thêm action cục bộ nằm ngoài `.github/actions` (gọi bằng `uses: ./…`) cùng tệp khai ở `main`, `pre`, `post`, `image` của nó, và `np` sau từ khoá shell, phép gán biến, `sudo`, `env`, `bash -c` hay `node_modules/.bin/`. Tệp mà một lệnh `run:` gọi tới ở ngoài thư mục của action và ngoài `scripts/` thì không được đọc ([#89](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/89)).
 - Bỏ `.npmrc` của kho (trỏ GitHub Packages): không phụ thuộc nào nằm trong scope đó.
 - Bỏ `bun.lock`: CI và bản phát hành chỉ cài từ `package-lock.json`.
 

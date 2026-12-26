@@ -3,16 +3,17 @@
  * `LICENSE` đúng giấy phép đó, và không còn tên tổ chức đã chết trong mã nguồn.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "fs";
-import { join } from "path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { basename, dirname, isAbsolute, join, relative } from "path";
 
 const ROOT = join(__dirname, "..");
 const read = (p: string): string => readFileSync(join(ROOT, p), "utf8");
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(join(ROOT, dir)).flatMap((name) => {
+function sourceFiles(dir: string, root = ROOT): string[] {
+  return readdirSync(join(root, dir)).flatMap((name) => {
     const rel = join(dir, name);
-    return statSync(join(ROOT, rel)).isDirectory() ? sourceFiles(rel) : [rel];
+    return statSync(join(root, rel)).isDirectory() ? sourceFiles(rel, root) : [rel];
   });
 }
 
@@ -57,13 +58,26 @@ describe("tên tổ chức cũ và liên kết đã chết", () => {
   });
 });
 
+/**
+ * Chỗ một lệnh shell bắt đầu: đầu dòng, sau `;`, `|`, `&`, `(` hay backtick, kể cả sau nhánh `case`,
+ * phần mở hàm, từ khoá shell và phép gán biến.
+ */
+const COMMAND_START = String.raw`(^|[\n|;&(\x60])\s*([^\s()]+\)\s+|[\w-]+\(\)\s*\{\s+)?((if|then|elif|else|while|until|do|!|\{)\s+|[A-Za-z_]\w*=("[^"\n]*"|'[^'\n]*'|[^\s"'])*\s+)*`;
+/** Chính lệnh `np`, kể cả gọi qua `node_modules/.bin/`. */
+const NP = String.raw`(\S*\/\.bin\/)?np(@[^\s)&;|\x60"']+)?(?=[\s)&;|\x60"']|$)`;
+
+/** Lưới bắt lệnh đăng gói viết theo lối thường gặp; `"private": true` mới là thứ chặn việc đăng. */
 const PUBLISHES_TO_NPM = new RegExp(
   [
     // `npm publish`, `npm run release`, `yarn npm publish`, `lerna publish`…
     String.raw`\b(npm|npx|pnpm|pnpx|yarn|bun|bunx|lerna|changeset)\b[^\n|;&]*\s(publish|pub|release)(?![\w/])`,
     // Công cụ `np`: qua trình chạy gói (`npx np`, `npm exec -- np`), hoặc đứng đầu một lệnh.
     String.raw`\b(npx|pnpx|bunx|npm\s+(exec|x)|pnpm\s+(dlx|exec)|yarn(\s+(dlx|run|exec))?|bun\s+x)(\s+-\S+)*\s+np(@[^\s)&;|]+)?(?=[\s)&;|\x60]|$)`,
-    String.raw`(^|[\n|;&(\x60])\s*np(@[^\s)&;|\x60]+)?(?=[\s)&;|\x60]|$)`,
+    COMMAND_START + NP,
+    // Sau lệnh chạy hộ: `sudo -u ci np`, `env CI=1 np minor`. `command -v np` chỉ dò xem có `np` không.
+    COMMAND_START + String.raw`(sudo|doas|env|command(?!\s+-v)|exec|eval|time|timeout|nice|nohup|xargs)\s([^\n|;&]*\s)?` + NP,
+    COMMAND_START + String.raw`\w*sh\s+-\w*c\s+["']\s*` + NP,
+    String.raw`\bnode_modules\/np\/`,
     "semantic-release|release-it|changesets/action|npm-publish",
     String.raw`NODE_AUTH_TOKEN|NPM_TOKEN|registry\.npmjs\.org|npm\.pkg\.github\.com`,
   ].join("|"),
@@ -146,9 +160,70 @@ const automationPublishes = (file: string, text: string) => (isYaml(file) ? work
 const automationReadsSecrets = (file: string, text: string) =>
   isYaml(file) ? readsSecrets(text) : expressionReadsSecrets(text) || /\bsecrets\s*[.[]/i.test(text);
 
+const automationRequestsIdToken = (file: string, text: string) => isYaml(file) && requestsIdToken(text);
+
+/**
+ * Mọi tệp mà CI của kho chạy tới: workflow, `.github/actions`, và action cục bộ
+ * nằm chỗ khác được gọi bằng `uses: ./…` (kể cả gọi từ một action khác). Đường
+ * `./` tính từ gốc kho. Action không có trong kho thì ném lỗi: không đọc được
+ * thì không coi là sạch. Không đi theo tệp mà một lệnh `run:` gọi tới ngoài thư
+ * mục của action; riêng `scripts/` có phép kiểm của nó.
+ */
+function automationFiles(root: string): string[] {
+  const found = new Set<string>();
+  const add = (files: string[]): void => {
+    for (const file of files) {
+      if (found.has(file)) continue;
+      found.add(file);
+      if (!isYaml(file)) continue;
+      for (const { key, value } of yamlEntries(readFileSync(join(root, file), "utf8"))) {
+        if (key === "uses" && value.startsWith("./")) add(localAction(value, root));
+        if (/^action\.ya?ml$/i.test(basename(file)) && ENTRY_FILE_KEYS.has(key) && value && !value.startsWith("docker://")) {
+          add([insideRepo(join(dirname(file), value), root)]);
+        }
+      }
+    }
+  };
+  [".github/workflows", ".github/actions"].filter((d) => existsSync(join(root, d))).forEach((d) => add(sourceFiles(d, root)));
+  return [...found];
+}
+
+/** Khoá trong tệp khai báo action trỏ tới tệp được chạy, tính từ thư mục của action. */
+const ENTRY_FILE_KEYS = new Set(["main", "pre", "post", "image"]);
+
+/** Đường tính từ gốc kho, hoặc lỗi khi đích không tồn tại hay nằm ngoài kho. */
+function insideRepo(target: string, root: string): string {
+  const path = relative(root, join(root, target));
+  if (path.startsWith("..") || isAbsolute(path)) throw new Error(`action trỏ ra ngoài kho: ${target}`);
+  if (!existsSync(join(root, path))) throw new Error(`action trỏ tới tệp không có trong kho: ${target}`);
+  return path;
+}
+
+/** Các tệp của một đích `uses: ./…`. Action ở gốc kho chỉ lấy tệp khai báo, không quét cả kho. */
+function localAction(target: string, root: string): string[] {
+  const path = insideRepo(target, root);
+  if (!statSync(join(root, path)).isDirectory()) return [path];
+  const manifests = ["action.yml", "action.yaml"].map((f) => join(path, f)).filter((f) => existsSync(join(root, f)));
+  if (manifests.length === 0) throw new Error(`action không có tệp khai báo: ${target}`);
+  return path === "" ? manifests : sourceFiles(path, root);
+}
+
+/** Dựng cây tệp tạm, chạy phép kiểm trên đó rồi xoá. */
+function withTree<T>(files: Record<string, string>, run: (root: string) => T): T {
+  const root = mkdtempSync(join(tmpdir(), "repo-metadata-"));
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+    return run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 describe("kênh phát hành", () => {
-  // `.github/actions` chỉ có khi kho tự viết action; workflow gọi tới nó thì nó cũng chạy.
-  const workflows = [".github/workflows", ".github/actions"].filter((d) => existsSync(join(ROOT, d))).flatMap(sourceFiles);
+  const workflows = automationFiles(ROOT);
 
   it("không workflow nào đăng lên registry npm hay đọc khoá npm", () => {
     expect(workflows).toContain(join(".github/workflows", "release.yml"));
@@ -199,11 +274,31 @@ describe("kênh phát hành", () => {
     "echo `np minor`",
     "echo $(np)",
     "echo $(npx np@10)",
+    "if true; then np minor; fi",
+    "if np minor; then echo ok; fi",
+    "for v in 1; do np $v; done",
+    "./node_modules/.bin/np minor",
+    "npm ci && node_modules/.bin/np",
+    "sudo np minor",
+    "sudo -u ci np minor",
+    "env CI=1 np minor",
+    "env CI=1 ./node_modules/.bin/np",
+    "CI=1 np minor",
+    "bash -c 'np minor'",
+    'sh -ec "np"',
+    "eval np minor",
+    "a) np minor ;;",
+    "release() { np minor; }",
+    'FOO="a b" np minor',
+    "timeout 600 np minor",
+    "nice np minor",
+    "if sudo np; then echo ok; fi",
+    "node node_modules/np/source/cli.js minor",
   ])("phép quét nhận ra `%s`", (line) => {
     expect(publishesToNpm(line)).toBe(true);
   });
 
-  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack", "npx npm-check", "echo np", "pnpx npm-check", "echo `npm -v`"])("phép quét bỏ qua `%s`", (line) => {
+  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack", "npx npm-check", "echo np", "echo then np", "sudo npm ci", "env CI=1 npm ci", "./node_modules/.bin/npm-check", "pnpx npm-check", "echo `npm -v`", "command -v np", "echo time to bump np version", "npm ci # use env to configure np"])("phép quét bỏ qua `%s`", (line) => {
     expect(publishesToNpm(line)).toBe(false);
   });
 
@@ -224,6 +319,68 @@ describe("kênh phát hành", () => {
     expect(automationReadsSecrets(".github/actions/x/run.sh", "npm ci\n")).toBe(false);
   });
 
+  it("quét `.github/actions` và action cục bộ ở mọi chỗ mà `uses: ./…` trỏ tới", () => {
+    const publish = "runs:\n  using: composite\n  steps:\n    - run: npm publish\n";
+    const calls = (target: string) => `runs:\n  using: composite\n  steps:\n    - uses: ${target}\n`;
+    const tree = {
+      ".github/workflows/ci.yml": "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ./tools/outer\n      - uses: ./\n",
+      ".github/actions/x/action.yml": publish,
+      "tools/outer/action.yml": calls("./tools/inner/"),
+      "tools/inner/action.yml": calls("./tools/outer"),
+      "tools/inner/run.sh": "npm publish\n",
+      "tools/unused/action.yml": publish,
+      "action.yml": publish,
+      "docs/note.md": "npm publish\n",
+    };
+    withTree(tree, (root) => {
+      const files = automationFiles(root);
+      expect([...files].sort()).toEqual(
+        [".github/actions/x/action.yml", ".github/workflows/ci.yml", "action.yml", "tools/inner/action.yml", "tools/inner/run.sh", "tools/outer/action.yml"].map((f) => join(f)),
+      );
+      expect(files.filter((f) => automationPublishes(f, readFileSync(join(root, f), "utf8"))).sort()).toEqual(
+        [".github/actions/x/action.yml", "action.yml", "tools/inner/run.sh"].map((f) => join(f)),
+      );
+    });
+  });
+
+  it.each([
+    ["không có trong kho", "./missing", /không có trong kho: \.\/missing/],
+    ["nằm ngoài kho", "./../outside", /ra ngoài kho/],
+    ["là gốc kho mà không có tệp khai báo", "./", /không có tệp khai báo/],
+    ["là thư mục không có tệp khai báo", "./docs", /không có tệp khai báo/],
+  ])("`uses: ./…` trỏ tới action %s thì báo lỗi, không bỏ qua", (_name, target, message) => {
+    withTree({ ".github/workflows/ci.yml": `steps:\n  - uses: ${target}\n`, "docs/note.md": "x" }, (root) => {
+      expect(() => automationFiles(root)).toThrow(message);
+    });
+  });
+
+  it("đọc cả tệp mà action khai ở `main`, `pre`, `post`, `image` ngoài thư mục của nó", () => {
+    const tree = {
+      ".github/workflows/ci.yml": "steps:\n  - uses: ./tools/js\n  - uses: ./\n  - uses: ./tools/remote\n",
+      "tools/js/action.yml": "runs:\n  using: node20\n  pre: ../../dist/pre.js\n  main: ../../dist/main.js\n  post: ../../dist/post.js\n",
+      "tools/remote/action.yml": "runs:\n  using: docker\n  image: docker://alpine:3\n",
+      "action.yml": "runs:\n  using: docker\n  image: Dockerfile\n",
+      "dist/pre.js": "",
+      "dist/main.js": "",
+      "dist/post.js": "",
+      "dist/other.js": "",
+      Dockerfile: "RUN npm publish\n",
+    };
+    withTree(tree, (root) => {
+      expect(automationFiles(root)).toEqual(expect.arrayContaining(["dist/pre.js", "dist/main.js", "dist/post.js", "Dockerfile"].map((f) => join(f))));
+      expect(automationFiles(root)).not.toContain(join("dist/other.js"));
+    });
+    withTree({ ".github/actions/x/action.yml": "runs:\n  main: gone.js\n" }, (root) => {
+      expect(() => automationFiles(root)).toThrow(/gone\.js/);
+    });
+  });
+
+  it("quyền danh tính chỉ có nghĩa trong YAML: script của action không bị phân tích như YAML", () => {
+    expect(automationRequestsIdToken(".github/workflows/x.yml", "permissions: write-all")).toBe(true);
+    expect(automationRequestsIdToken(".github/actions/x/run.sh", "permissions: write-all")).toBe(false);
+    expect(automationRequestsIdToken(".github/actions/x/run.sh", "case $1 in\n  a) echo '{' ;;\nesac\n")).toBe(false);
+  });
+
   it.each([
     ["viết hoa", "jobs:\n  a:\n    Secrets: INHERIT\n"],
     ["biểu thức nằm ở khoá", '? "${{ toJSON(secrets) }}"\n: x\n'],
@@ -240,7 +397,7 @@ describe("kênh phát hành", () => {
 
   it("không workflow nào đọc secret của kho hay xin danh tính OIDC", () => {
     expect(workflows.filter((f) => automationReadsSecrets(f, read(f)))).toEqual([]);
-    expect(workflows.filter((f) => isYaml(f) && requestsIdToken(read(f)))).toEqual([]);
+    expect(workflows.filter((f) => automationRequestsIdToken(f, read(f)))).toEqual([]);
   });
 
   it.each(["${{ secrets.X }}", "${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "${{ format('{0}', toJSON(secrets)) }}", "${{ format('}} {0}', toJSON(secrets)) }}", "${{ format('it''s }} {0}', toJSON(secrets)) }}", "${{ github.sha }} ${{ toJSON(secrets) }}", "secrets: inherit"])("nhận ra chỗ đọc secret `%s`", (line) => {
