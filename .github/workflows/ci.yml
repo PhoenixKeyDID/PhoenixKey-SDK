@@ -68,6 +68,12 @@ jobs:
             echo "OK: $f"
           done
 
+      # Cùng kịch bản với `release.yml`: module trình duyệt còn import thì đỏ ở PR,
+      # không đợi tới lúc đẩy thẻ phát hành.
+      - name: Dựng thử và kiểm các tệp của bản phát hành
+        if: matrix.node == '22'
+        run: bash scripts/release-assets.sh
+
       # Vectơ của bản Python sinh từ `src/` (generate.cjs tự biên dịch): lệch
       # nghĩa là hai SDK trả kết quả khác nhau cho cùng một đầu vào.
       - name: Soát vectơ chung khớp bản TypeScript

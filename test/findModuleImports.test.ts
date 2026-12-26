@@ -36,6 +36,12 @@ describe("find-module-imports", () => {
     ["a require made from createRequire", 'mod.createRequire(import.meta.url)("pkg");'],
     ["import.meta.resolve", 'import.meta.resolve("pkg");'],
     ["worker file next to the module", 'new Worker(new URL("./w.js",import.meta.url));'],
+    ["URL next to the module through globalThis", 'fetch(new globalThis.URL("./w.wasm",import.meta.url));'],
+    ["worker from a plain path", 'new Worker("/w.js");'],
+    ["worker through globalThis", 'new globalThis.Worker("/w.js");'],
+    ["shared worker", 'new SharedWorker("/w.js");'],
+    ["service worker", 'navigator.serviceWorker.register("/sw.js");'],
+    ["audio worklet module", 'ctx.audioWorklet.addModule("/p.js");'],
     ["importScripts", 'importScripts("w.js");'],
     ["relative import: only one file is published", 'import"./chunk.js";'],
     ["esbuild helper of an unbundled require", "var r=x=>{throw Error('Dynamic require of \"'+x+'\" is not supported')};r(\"pkg\");"],
@@ -50,7 +56,14 @@ describe("find-module-imports", () => {
     expect(r).toEqual({ status: 0, stderr: "" });
   });
 
-  it("fails on a file it cannot parse instead of reporting nothing", () => {
-    expect(run("const = ;").status).not.toBe(0);
+  it("does not mistake another `register` for the service worker", () => {
+    expect(run('registry.register("/a");export{};')).toEqual({ status: 0, stderr: "" });
+  });
+
+  it("exits 2, not 1, on a file it cannot parse or read", () => {
+    const r = run("const = ;");
+    expect(r.stderr).toContain("could not be checked");
+    expect(r.status).toBe(2);
+    expect(spawnSync(process.execPath, [SCRIPT, join(dir, "absent.mjs")]).status).toBe(2);
   });
 });

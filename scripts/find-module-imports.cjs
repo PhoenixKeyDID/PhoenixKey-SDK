@@ -1,4 +1,5 @@
-// Fails (exit 1) when a JavaScript file still loads another module. Used by
+// Exit 1 when a JavaScript file still loads another module, exit 2 when it could
+// not tell (no file, unreadable, not parseable). Used by
 // scripts/release-assets.sh on the browser module, which ships as a single file.
 //
 //   node scripts/find-module-imports.cjs <file>
@@ -8,9 +9,13 @@
 //   - `import`, `export … from`, `import(…)` with any argument;
 //   - any use of the names `require`, `createRequire`, `importScripts`, called
 //     or not (`(0,require)("x")`, `module.require`, `const r=require`);
-//   - `import.meta.resolve` and `new URL(…, import.meta.url)`.
-// It does not see a loader reached through a computed name (`m["req"+"uire"]`,
-// `eval`): it catches what a bundler leaves behind, not hidden code.
+//   - `import.meta.resolve` and `new URL(…, import.meta.url)`, also as
+//     `new globalThis.URL(…)`;
+//   - `new Worker(…)`, `new SharedWorker(…)`, `serviceWorker.register(…)` and
+//     `….addModule(…)` with any argument.
+// It does not see a loader reached through a computed name (`m["req"+"uire"]`),
+// `eval`, or a `<script>` element added to the page: it catches what a bundler
+// leaves behind, not hidden code.
 // It also reports the helper esbuild emits for a `require` it could not bundle:
 // minifying renames that call, but its "Dynamic require of" message stays.
 "use strict";
@@ -19,6 +24,20 @@ const { readFileSync } = require("fs");
 const ts = require("typescript");
 
 const LOADER_NAMES = new Set(["require", "createRequire", "importScripts"]);
+const WORKER_NAMES = new Set(["Worker", "SharedWorker"]);
+
+/** `X` and `anything.X` both give "X". */
+function lastName(expression) {
+  if (ts.isIdentifier(expression)) return expression.text;
+  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+  return "";
+}
+
+function loadsFileByCall(node) {
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
+  const { name, expression: receiver } = node.expression;
+  return name.text === "addModule" || (name.text === "register" && lastName(receiver) === "serviceWorker");
+}
 
 function isImportMeta(node, property) {
   return (
@@ -55,10 +74,11 @@ function findModuleImports(source) {
       report(node.parent);
     } else if (
       ts.isNewExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "URL" &&
-      (node.arguments || []).slice(1).some((a) => isImportMeta(a, "url"))
+      (WORKER_NAMES.has(lastName(node.expression)) ||
+        (lastName(node.expression) === "URL" && (node.arguments || []).slice(1).some((a) => isImportMeta(a, "url"))))
     ) {
+      report(node);
+    } else if (loadsFileByCall(node)) {
       report(node);
     } else if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node)) &&
@@ -77,7 +97,13 @@ if (!path) {
   console.error("usage: node scripts/find-module-imports.cjs <file>");
   process.exit(2);
 }
-const found = findModuleImports(readFileSync(path, "utf8"));
+let found;
+try {
+  found = findModuleImports(readFileSync(path, "utf8"));
+} catch (e) {
+  console.error(`${path} could not be checked: ${e.message}`);
+  process.exit(2);
+}
 if (found.length > 0) {
   console.error(`${path} still loads other modules:`);
   for (const f of found) console.error("  " + f);
