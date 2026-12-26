@@ -3,16 +3,17 @@
  * `LICENSE` đúng giấy phép đó, và không còn tên tổ chức đã chết trong mã nguồn.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "fs";
-import { join } from "path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { dirname, join } from "path";
 
 const ROOT = join(__dirname, "..");
 const read = (p: string): string => readFileSync(join(ROOT, p), "utf8");
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(join(ROOT, dir)).flatMap((name) => {
+function sourceFiles(dir: string, root = ROOT): string[] {
+  return readdirSync(join(root, dir)).flatMap((name) => {
     const rel = join(dir, name);
-    return statSync(join(ROOT, rel)).isDirectory() ? sourceFiles(rel) : [rel];
+    return statSync(join(root, rel)).isDirectory() ? sourceFiles(rel, root) : [rel];
   });
 }
 
@@ -63,7 +64,10 @@ const PUBLISHES_TO_NPM = new RegExp(
     String.raw`\b(npm|npx|pnpm|pnpx|yarn|bun|bunx|lerna|changeset)\b[^\n|;&]*\s(publish|pub|release)(?![\w/])`,
     // Công cụ `np`: qua trình chạy gói (`npx np`, `npm exec -- np`), hoặc đứng đầu một lệnh.
     String.raw`\b(npx|pnpx|bunx|npm\s+(exec|x)|pnpm\s+(dlx|exec)|yarn(\s+(dlx|run|exec))?|bun\s+x)(\s+-\S+)*\s+np(@[^\s)&;|]+)?(?=[\s)&;|\x60]|$)`,
-    String.raw`(^|[\n|;&(\x60])\s*np(@[^\s)&;|\x60]+)?(?=[\s)&;|\x60]|$)`,
+    // Đứng đầu lệnh kể cả sau từ khoá shell, phép gán biến, và khi gọi qua `node_modules/.bin/`.
+    String.raw`(^|[\n|;&(\x60])\s*((if|then|elif|else|while|until|do|!|\{)\s+|[A-Za-z_]\w*=\S*\s+)*(\S*\/\.bin\/)?np(@[^\s)&;|\x60]+)?(?=[\s)&;|\x60]|$)`,
+    // Sau lệnh chạy hộ: `sudo -u ci np`, `env CI=1 np minor`.
+    String.raw`\b(sudo|doas|env|command|exec|time|nohup|xargs)\s([^\n|;&]*\s)?(\S*\/\.bin\/)?np(@[^\s)&;|\x60]+)?(?=[\s)&;|\x60]|$)`,
     "semantic-release|release-it|changesets/action|npm-publish",
     String.raw`NODE_AUTH_TOKEN|NPM_TOKEN|registry\.npmjs\.org|npm\.pkg\.github\.com`,
   ].join("|"),
@@ -146,9 +150,53 @@ const automationPublishes = (file: string, text: string) => (isYaml(file) ? work
 const automationReadsSecrets = (file: string, text: string) =>
   isYaml(file) ? readsSecrets(text) : expressionReadsSecrets(text) || /\bsecrets\s*[.[]/i.test(text);
 
+const automationRequestsIdToken = (file: string, text: string) => isYaml(file) && requestsIdToken(text);
+
+/**
+ * Mọi tệp mà CI của kho chạy tới: workflow, `.github/actions`, và action cục bộ
+ * nằm chỗ khác được gọi bằng `uses: ./…` (kể cả gọi từ một action khác). Đường
+ * `./` tính từ gốc kho. Action không có trong kho thì ném lỗi: không đọc được
+ * thì không coi là sạch.
+ */
+function automationFiles(root: string): string[] {
+  const found = new Set<string>();
+  const add = (files: string[]): void => {
+    for (const file of files) {
+      if (found.has(file)) continue;
+      found.add(file);
+      if (!isYaml(file)) continue;
+      for (const { key, value } of yamlEntries(readFileSync(join(root, file), "utf8"))) {
+        if (key === "uses" && value.startsWith("./")) add(localAction(join(value), root));
+      }
+    }
+  };
+  [".github/workflows", ".github/actions"].filter((d) => existsSync(join(root, d))).forEach((d) => add(sourceFiles(d, root)));
+  return [...found];
+}
+
+/** Các tệp của một đích `uses: ./…`. Action ở gốc kho chỉ lấy tệp khai báo, không quét cả kho. */
+function localAction(target: string, root: string): string[] {
+  if (!statSync(join(root, target)).isDirectory()) return [target];
+  if (join(target, ".") === ".") return ["action.yml", "action.yaml"].filter((f) => existsSync(join(root, f)));
+  return sourceFiles(target, root);
+}
+
+/** Dựng cây tệp tạm, chạy phép kiểm trên đó rồi xoá. */
+function withTree<T>(files: Record<string, string>, run: (root: string) => T): T {
+  const root = mkdtempSync(join(tmpdir(), "repo-metadata-"));
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+    return run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 describe("kênh phát hành", () => {
-  // `.github/actions` chỉ có khi kho tự viết action; workflow gọi tới nó thì nó cũng chạy.
-  const workflows = [".github/workflows", ".github/actions"].filter((d) => existsSync(join(ROOT, d))).flatMap(sourceFiles);
+  const workflows = automationFiles(ROOT);
 
   it("không workflow nào đăng lên registry npm hay đọc khoá npm", () => {
     expect(workflows).toContain(join(".github/workflows", "release.yml"));
@@ -199,11 +247,21 @@ describe("kênh phát hành", () => {
     "echo `np minor`",
     "echo $(np)",
     "echo $(npx np@10)",
+    "if true; then np minor; fi",
+    "if np minor; then echo ok; fi",
+    "for v in 1; do np $v; done",
+    "./node_modules/.bin/np minor",
+    "npm ci && node_modules/.bin/np",
+    "sudo np minor",
+    "sudo -u ci np minor",
+    "env CI=1 np minor",
+    "env CI=1 ./node_modules/.bin/np",
+    "CI=1 np minor",
   ])("phép quét nhận ra `%s`", (line) => {
     expect(publishesToNpm(line)).toBe(true);
   });
 
-  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack", "npx npm-check", "echo np", "pnpx npm-check", "echo `npm -v`"])("phép quét bỏ qua `%s`", (line) => {
+  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack", "npx npm-check", "echo np", "echo then np", "sudo npm ci", "env CI=1 npm ci", "./node_modules/.bin/npm-check", "pnpx npm-check", "echo `npm -v`"])("phép quét bỏ qua `%s`", (line) => {
     expect(publishesToNpm(line)).toBe(false);
   });
 
@@ -224,6 +282,42 @@ describe("kênh phát hành", () => {
     expect(automationReadsSecrets(".github/actions/x/run.sh", "npm ci\n")).toBe(false);
   });
 
+  it("quét `.github/actions` và action cục bộ ở mọi chỗ mà `uses: ./…` trỏ tới", () => {
+    const publish = "runs:\n  using: composite\n  steps:\n    - run: npm publish\n";
+    const calls = (target: string) => `runs:\n  using: composite\n  steps:\n    - uses: ${target}\n`;
+    const tree = {
+      ".github/workflows/ci.yml": "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ./tools/outer\n      - uses: ./\n",
+      ".github/actions/x/action.yml": publish,
+      "tools/outer/action.yml": calls("./tools/inner/"),
+      "tools/inner/action.yml": calls("./tools/outer"),
+      "tools/inner/run.sh": "npm publish\n",
+      "tools/unused/action.yml": publish,
+      "action.yml": publish,
+      "docs/note.md": "npm publish\n",
+    };
+    withTree(tree, (root) => {
+      const files = automationFiles(root);
+      expect([...files].sort()).toEqual(
+        [".github/actions/x/action.yml", ".github/workflows/ci.yml", "action.yml", "tools/inner/action.yml", "tools/inner/run.sh", "tools/outer/action.yml"].map((f) => join(f)),
+      );
+      expect(files.filter((f) => automationPublishes(f, readFileSync(join(root, f), "utf8"))).sort()).toEqual(
+        [".github/actions/x/action.yml", "action.yml", "tools/inner/run.sh"].map((f) => join(f)),
+      );
+    });
+  });
+
+  it("`uses: ./…` trỏ tới action không có trong kho thì báo lỗi, không bỏ qua", () => {
+    withTree({ ".github/workflows/ci.yml": "steps:\n  - uses: ./missing\n" }, (root) => {
+      expect(() => automationFiles(root)).toThrow(/missing/);
+    });
+  });
+
+  it("quyền danh tính chỉ có nghĩa trong YAML: script của action không bị phân tích như YAML", () => {
+    expect(automationRequestsIdToken(".github/workflows/x.yml", "permissions: write-all")).toBe(true);
+    expect(automationRequestsIdToken(".github/actions/x/run.sh", "permissions: write-all")).toBe(false);
+    expect(automationRequestsIdToken(".github/actions/x/run.sh", "case $1 in\n  a) echo '{' ;;\nesac\n")).toBe(false);
+  });
+
   it.each([
     ["viết hoa", "jobs:\n  a:\n    Secrets: INHERIT\n"],
     ["biểu thức nằm ở khoá", '? "${{ toJSON(secrets) }}"\n: x\n'],
@@ -240,7 +334,7 @@ describe("kênh phát hành", () => {
 
   it("không workflow nào đọc secret của kho hay xin danh tính OIDC", () => {
     expect(workflows.filter((f) => automationReadsSecrets(f, read(f)))).toEqual([]);
-    expect(workflows.filter((f) => isYaml(f) && requestsIdToken(read(f)))).toEqual([]);
+    expect(workflows.filter((f) => automationRequestsIdToken(f, read(f)))).toEqual([]);
   });
 
   it.each(["${{ secrets.X }}", "${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "${{ format('{0}', toJSON(secrets)) }}", "${{ format('}} {0}', toJSON(secrets)) }}", "${{ format('it''s }} {0}', toJSON(secrets)) }}", "${{ github.sha }} ${{ toJSON(secrets) }}", "secrets: inherit"])("nhận ra chỗ đọc secret `%s`", (line) => {
