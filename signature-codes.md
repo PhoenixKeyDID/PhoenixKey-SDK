@@ -59,8 +59,10 @@ signature that was crafted on purpose. Here a verifier:
 - rejects `S ≥ L`, and any `A` or `R` that is not a canonical point encoding;
 - rejects a public key `A` of small order, and an `R` of small order;
 - checks the equation without the cofactor, `[S]B = R + [k]A`. Some libraries multiply both
-  sides by 8, so check which one yours does. `@noble/curves` is one of them, and its default
-  settings also accept a small-order `A`, so this suite needs checks around it.
+  sides by 8, so check which one yours does. `@noble/curves` always does, whatever options
+  you pass; it never rejects a small-order `R`, and it rejects a small-order `A` only with
+  `zip215: false`. A verifier built on it must add the missing checks itself: `R` is not of
+  small order, and the equation holds without the cofactor.
 
 `ECDSA_P256` is ECDSA over P-256 with SHA-256 (ES256). Three details matter for
 interoperability:
@@ -73,7 +75,7 @@ interoperability:
   returns it, and `s` is high about half of the time. The conversion is tracked in
   [PhoenixKey-Core#523](https://github.com/PhoenixKeyDID/PhoenixKey-Core/issues/523). Do not
   put this suite in front of users before that issue is closed.
-- **Fingerprints use the compressed key.** The DID document may carry the same key in
+- **Fingerprints use the compressed key.** The DID document may carry `#device-key` in
   another encoding. Convert it to the 33-byte form first, so one key has one fingerprint.
 
 ### Why signature suites start at `0x0301`
@@ -113,3 +115,4 @@ These codes do not change the message format in
 | Date | Change |
 |---|---|
 | 2026-12-26 | First publication: purposes `0x0000`–`0x0005` and the ranges above; suites `0x0301`, `0x0302`; `0x0303` reserved |
+| 2026-12-27 | Clarified which Ed25519 checks a verifier built on `@noble/curves` must add. No code or rule changed |

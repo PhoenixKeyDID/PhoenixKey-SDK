@@ -7,15 +7,16 @@
 // Reads the syntax tree instead of matching text, so the same words inside
 // strings and comments do not count. It reports:
 //   - `import`, `export … from`, `import(…)` with any argument;
-//   - any use of the names `require`, `createRequire`, `importScripts`, called
-//     or not (`(0,require)("x")`, `module.require`, `const r=require`);
-//   - `import.meta.resolve` and `new URL(…, import.meta.url)`, also as
-//     `new globalThis.URL(…)`;
-//   - `new Worker(…)`, `new SharedWorker(…)`, `serviceWorker.register(…)` and
-//     `….addModule(…)` with any argument.
+//   - any use, called or not, of the names `require`, `createRequire`,
+//     `importScripts`, `Worker`, `SharedWorker`, `serviceWorker`, `addModule`:
+//     as an identifier (`const W=Worker`, `new (Worker)("/w.js")`) or as a
+//     constant key (`globalThis["require"]`, `const {"Worker":W}=globalThis`);
+//   - `import.meta.resolve`, also as `import.meta["resolve"]`;
+//   - any call or `new` with `import.meta.url` after the first argument
+//     (`new URL("./x", import.meta.url)`), whatever the callee is called.
 // It does not see a loader reached through a computed name (`m["req"+"uire"]`),
-// `eval`, or a `<script>` element added to the page: it catches what a bundler
-// leaves behind, not hidden code.
+// `import.meta` or its `url` kept in a variable first, `eval`, or a `<script>`
+// element added to the page: it catches what a bundler leaves behind, not hidden code.
 // It also reports the helper esbuild emits for a `require` it could not bundle:
 // minifying renames that call, but its "Dynamic require of" message stays.
 "use strict";
@@ -23,29 +24,44 @@
 const { readFileSync } = require("fs");
 const ts = require("typescript");
 
-const LOADER_NAMES = new Set(["require", "createRequire", "importScripts"]);
-const WORKER_NAMES = new Set(["Worker", "SharedWorker"]);
+const LOADER_NAMES = new Set([
+  "require",
+  "createRequire",
+  "importScripts",
+  "Worker",
+  "SharedWorker",
+  "serviceWorker",
+  "addModule",
+]);
 
-/** `X` and `anything.X` both give "X". */
-function lastName(expression) {
-  if (ts.isIdentifier(expression)) return expression.text;
-  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
-  return "";
+function unwrap(node) {
+  while (ts.isParenthesizedExpression(node)) node = node.expression;
+  return node;
 }
 
-function loadsFileByCall(node) {
-  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
-  const { name, expression: receiver } = node.expression;
-  return name.text === "addModule" || (name.text === "register" && lastName(receiver) === "serviceWorker");
+/** A string written as a constant: `"x"`, `'x'` or a template without `${}`. */
+function constantText(node) {
+  const inner = unwrap(node);
+  return ts.isStringLiteralLike(inner) ? inner.text : undefined;
+}
+
+/** The constant string that names a property: `a["x"]`, `{"x": …}`, `{["x"]: …}`. */
+function constantKey(node) {
+  if (ts.isElementAccessExpression(node)) return constantText(node.argumentExpression);
+  if (ts.isComputedPropertyName(node)) return constantText(node.expression);
+  if (ts.isBindingElement(node) && node.propertyName && ts.isStringLiteral(node.propertyName)) return node.propertyName.text;
+  if (ts.isPropertyAssignment(node) && ts.isStringLiteral(node.name)) return node.name.text;
+  return undefined;
 }
 
 function isImportMeta(node, property) {
-  return (
-    ts.isPropertyAccessExpression(node) &&
-    node.name.text === property &&
-    ts.isMetaProperty(node.expression) &&
-    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
-  );
+  const access = unwrap(node);
+  let name;
+  if (ts.isPropertyAccessExpression(access)) name = access.name.text;
+  else if (ts.isElementAccessExpression(access)) name = constantKey(access);
+  if (name !== property) return false;
+  const object = unwrap(access.expression);
+  return ts.isMetaProperty(object) && object.keywordToken === ts.SyntaxKind.ImportKeyword;
 }
 
 function findModuleImports(source) {
@@ -70,15 +86,14 @@ function findModuleImports(source) {
       report(node);
     } else if (ts.isIdentifier(node) && LOADER_NAMES.has(node.text)) {
       report(node.parent);
-    } else if (isImportMeta(node, "resolve")) {
+    } else if (LOADER_NAMES.has(constantKey(node))) {
+      report(node);
+    } else if (!ts.isParenthesizedExpression(node) && isImportMeta(node, "resolve")) {
       report(node.parent);
     } else if (
-      ts.isNewExpression(node) &&
-      (WORKER_NAMES.has(lastName(node.expression)) ||
-        (lastName(node.expression) === "URL" && (node.arguments || []).slice(1).some((a) => isImportMeta(a, "url"))))
+      (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
+      (node.arguments || []).slice(1).some((a) => isImportMeta(a, "url"))
     ) {
-      report(node);
-    } else if (loadsFileByCall(node)) {
       report(node);
     } else if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node)) &&

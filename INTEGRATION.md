@@ -67,7 +67,7 @@ Cột trạng thái:
 
 | Năng lực | Endpoint (prefix `/api/v1`) | Trạng thái |
 |---|---|---|
-| **Tạo DID** | `POST /identity/register` (Person) · `POST /identity/org/create` · `/identity/org/founding` · `POST /identity/asset/create` · resolve `GET /identity/{did}/document` · `/identifiers/{did}` (W3C) · `/identity/{did}/pubkey` · `/identity/{did}/status` | **READY** |
+| **Tạo DID** | `POST /identity/genesis/build` → từng người bảo hộ ký qua `/identity/genesis/guardian-witnesses` → `POST /identity/genesis/submit` (Person; `POST /identity/register` cũ trả 410 mã `5211`) · `POST /identity/org/create` · `/identity/org/founding` · `POST /identity/asset/create` · resolve `GET /identity/{did}/document` · `/identifiers/{did}` (W3C) · `/identity/{did}/pubkey` · `/identity/{did}/status` | **READY** |
 | **Chữ ký phiên web** (QR-pairing) | `POST /auth/session/init` → `GET /auth/session/{id}/stream` (SSE) → mobile `POST /auth/session/{id}/approve` → web nhận `session_token` (JWT **24 giờ** — `PHOENIXKEY_SESSION_TTL_SECONDS`, mặc định 86400) + `linked_device_token` (30 ngày); SSO `POST /auth/token/exchange` → `app_token` 15 phút, xem §"Đổi thẻ phiên lấy thẻ app". Trang gọi thẳng API từ trình duyệt phải đặt `credentials: "include"` ở `init`, `status` và `stream`: `init` đặt cookie `pk_session_binding`, thiếu cookie này thì `status` và `stream` trả 403 mã `1416` (`AuthModule` đã đặt sẵn). Miền của phiên: `init` KHÔNG có header `Origin` ⟹ chỉ app tự cấp (`app.phoenixkey.self`) duyệt được, mọi `domain` khác nhận **1316** `SESSION_DOMAIN_MISMATCH`; `init` có `Origin` là miền đã đăng ký ⟹ approve phải mang đúng miền đó (`dom` trong QR). Trình duyệt tự gắn `Origin`; máy chủ Node gọi `auth.initSession({ origin: "https://<miền>" })`, nhưng `fetch` của Node không giữ cookie nên `getStatus()` và `openStream()` sau đó nhận 403 mã `1416`: máy chủ Node phải tự gọi ba đường này và chuyển cookie `pk_session_binding` từ lời đáp `init` sang `status` và `stream`, hoặc để trang trong trình duyệt gọi `AuthModule` | **READY** |
 | **Nhận ADA / xem số dư** | `POST /wallet/register` (Phoenix custody) · `POST /wallet/standard/register` (CIP-1852) · `GET /wallet/{did}/all` · `GET /wallet/standard/{did}` (số dư ADA/LAMP/CARP từ Blockfrost). 🔒 **Ba endpoint GET đọc ví — `/wallet/{did}/balance`, `/wallet/standard/{did}`, `/wallet/{did}/all` — bắt Bearer `session` VÀ ép `caller_did == path_did`; DID khác trả 401.** `/wallet/{did}/balance` đã **deprecated** (`@Deprecated(forRemoval = true)` ở `WalletController.balance`; năm trường MAGIC của nó luôn là `0`/`""`) — tích hợp mới dùng `GET /wallet/{did}/all`, SDK `wallet.getAll(did)`. `wallet.getBalance(did)` vẫn gọi được nhưng phải có phiên của chính DID đó. Không có đường đọc ví của người khác: liên kết DID → địa chỉ → số dư là oracle liên kết danh tính, không phải dữ liệu công khai. **Số lượng on-chain trả về là JSON _string_** (oildrop/lovelace/nanogic) — xem §"Hợp đồng số lớn" | **READY** (string-serialize: Database PR #102 đã merge 2026-07-30) |
 | **GetLAMP v5** (khoá 1001 LAMP vào vault) | `POST /wakeme/activation/build` (`WakemeModule.buildActivation`, thân camelCase `{userDid, eligibilityTicket?, acceptKinds?}` — `eligibilityTicket` **tuỳ chọn**: dịch vụ tự xin vé RING ở Knowme bằng Bearer người gọi, gửi được thì vẫn nên gửi) → client Enclave ký cả lô → `POST /wakeme/activation/submit` (`WakemeModule.submitActivation`, thân `{batchId, witnesses[], presence?}`). Mỗi người kích hoạt Wakeme **MỘT lần**, trong lô tạo DID; hai đường lẻ `build`/`submit` ngay dưới `/wakeme/` (không có đoạn `activation/`) đã gỡ khỏi máy chủ (trả 404) và khỏi SDK (`buildGetLamp`/`submitGetLamp`). **`/wakeme/*` nay do dịch vụ Wakeme (kho riêng) phục vụ — `PhoenixKey-Database` không còn controller nào bind nó** (đối chiếu `github/main` 5a587312: chỉ còn `WakemeInternalController` ở `/internal/wakeme/authorize`, đường nội bộ). Bí danh `/activation/getlamp/{build,submit}` đã gỡ hẳn (`EndpointRolePolicy`: "Issue #341: alias `/activation/*` gỡ hẳn, chỉ còn `/wakeme/*`") — đừng nối vào | **KHUNG** (ghi ngày 2026-08-05 khi route còn ở Database; chưa đo lại ở dịch vụ Wakeme) — chờ deploy validator `wakeme_vault` (két không khoá v3: không ai giữ khoá; `owned_lamp` là bản ghi trong datum, không có giao dịch rút nó ra ví) |
@@ -94,7 +94,7 @@ Cột trạng thái:
 | **Khai dịch vụ của DID** (nguồn `redirectUri` cho SSO, xem §4.2) | `POST /identity/{did}/services` · `GET /identity/{did}/services` · `DELETE /identity/{did}/services/{fragment}` — Bearer của chính DID đó (`DidServiceController.requireSelfDid`) | **READY** |
 | ⚠ Tàn dư mô hình cũ — **đừng nối vào** | `POST /wallet/magic/claim` luôn trả **410 Gone** mã `MAGIC_CLAIM_DEPRECATED` (1324) — MAGIC không đúc, không claim; SDK 0.8.0 đã gỡ `claimMagic()` và kiểu `MagicClaimResult`. `POST /wakeme/getmagic/{quote,checkout}` + `GET /wakeme/getmagic/{orderId}` (module GetMAGIC) **đã bỏ từ 2026-09-14** — máy chủ trả **410** `GETMAGIC_MODULE_RETIRED` (mã 1364). SDK 0.8.0 đã gỡ `quoteMagic` / `checkoutMagic` / `getMagicOrder`; không có thay thế — luồng MAGIC đi qua két MAGIC (xem dòng "Sinh MAGIC từ số dư LAMP") | **đã gỡ khỏi SDK** |
 
-**SDK chưa có hàm cho các route sau — gọi HTTP trực tiếp** (đối chiếu `src/` của SDK, 2026-10-12): đăng ký DID `POST /identity/register`; `POST /wallet/standard/register` và `GET /wallet/standard/{did}`; `POST /wallet/tx/submit`; `POST /keys/authorize` · `/keys/revoke` · `/keys/rotate` (SDK chỉ bọc `/keys/devices/**`); `POST /identity/recover-device`; `/identity/access/*` (eID); `/identity/{did}/services`; `PUT /identity/username`; `GET /health/cardano`. `GET /wallet/{did}/all` nay có `wallet.getAll(did)`.
+**SDK chưa có hàm cho các route sau — gọi HTTP trực tiếp** (đối chiếu `src/` của SDK, 2026-10-12): tạo DID người dùng `POST /identity/genesis/build` → từng người bảo hộ ký qua `/identity/genesis/guardian-witnesses` → `POST /identity/genesis/submit`; `POST /wallet/standard/register` và `GET /wallet/standard/{did}`; `POST /wallet/tx/submit`; `POST /keys/authorize` · `/keys/revoke` · `/keys/rotate` (SDK chỉ bọc `/keys/devices/**`); `POST /identity/recover-device`; `/identity/access/*` (eID); `/identity/{did}/services`; `PUT /identity/username`; `GET /health/cardano`. `GET /wallet/{did}/all` nay có `wallet.getAll(did)`.
 
 ### ⚠ Quy ước đặt tên TRÊN DÂY — `snake_case`, không phải `camelCase`
 
@@ -115,6 +115,62 @@ POST /api/v1/identity/org/{orgDid}/mint-lamp   {"amount_lamp":"…","owner_did":
 Hai ngoại lệ **giữ camelCase** vì chuẩn ngoài quy định: **W3C DID Document** (`GET /identity/{did}/document`) và **JWKS** RFC 7517 (`GET /.well-known/jwks.json`) — cả hai mang `@JsonNaming(LowerCamelCaseStrategy)` riêng.
 
 > `GET /api/v1/v3/api-docs` (springdoc) **công bố camelCase — sai**: springdoc không áp naming strategy. Đừng sinh client từ nó mà không đổi tên. Mục này là nguồn đúng.
+
+### Mẫu byte của thông điệp phải ký
+
+Các route tạo DID con, thêm khoá và khôi phục thiết bị bắt chữ ký trên một chuỗi byte dựng theo cùng một khuôn. Dựng sai một byte thì máy chủ báo chữ ký không hợp lệ, không chỉ ra byte nào sai.
+
+```
+thông điệp = tiền tố ASCII (gồm cả dấu ":" cuối, không kèm độ dài)
+             rồi với từng trường, theo đúng thứ tự:
+             u32 big-endian = số BYTE UTF-8 của trường ‖ các byte đó
+```
+
+- Trường vắng mặt là `00 00 00 00`, không được bỏ qua.
+- Số viết dạng thập phân, không dấu `+`, không số 0 đứng đầu.
+- Độ dài đếm byte UTF-8, không đếm ký tự: `"é"` là 2.
+
+Hai vectơ để đối chiếu bộ dựng của bạn:
+
+| Tiền tố, trường | Kết quả (hex) |
+|---|---|
+| `P:`, `"ab"` | `50 3a 00 00 00 02 61 62` |
+| `P:`, 300 chữ `a` | bắt đầu `50 3a 00 00 01 2c 61 61`, tổng 306 byte |
+
+**Chủ DID ký để tạo DID con** (`POST /identity/{service,agent,device}/create`, trường `owner_signature`). Trường thêm vào mà không gửi thì là `""`:
+
+| Trường hợp | Tiền tố | Các trường |
+|---|---|---|
+| Chung | `PHOENIXKEY_CHILD_DID_CREATE:` | `owner_did`, `entity_type`, `label`, `nonce`, `initial_public_key_hex` (`""` khi không gửi) |
+| Agent có `key_type` hoặc `purpose` | như trên | thêm `key_type`, `purpose` |
+| Device có `key_type` hoặc `device_class` | như trên | thêm `key_type`, `device_class`, `enrollment_offer_id` |
+| Nhận thiết bị xin ghép (`POST /device/enrollment-offers/{offer_id}/claim`) | như trên | tám trường của dòng Device; khoá, `key_type`, `device_class` lấy từ lời xin ghép, `enrollment_offer_id` là `offer_id` |
+
+**Khoá mới tự ký để chứng minh có khoá bí mật** (trường `new_key_signature`, thiếu hoặc sai trả 403 mã `2027`). Khuôn phụ thuộc loại DID và loại khoá:
+
+| Việc | Tiền tố | Các trường |
+|---|---|---|
+| `POST /keys/authorize` | `PHOENIXKEY_KEY_ACCEPT:` | `user_did`, `public_key_hex`, `key_role`, `nonce`, `op_seq` |
+| `POST /keys/rotate` | `PHOENIXKEY_KEY_ACCEPT:` | `user_did`, `new_public_key_hex`, `nonce`, `op_seq` |
+| `POST /identity/recover-device` theo `user_did` | `PHOENIXKEY_KEY_ACCEPT:` | `user_did`, `new_hw_public_key_hex`, `nonce` |
+| `POST /identity/recover-device` theo `username` | `PHOENIXKEY_KEY_ACCEPT_USERNAME:` | `username` (chữ thường, cắt khoảng trắng hai đầu), `new_hw_public_key_hex`, `nonce` |
+| Tạo ServiceDID; tạo AgentDID không gửi `key_type` | `PHOENIXKEY_KEY_ACCEPT:` | `owner_did`, `entity_type`, `initial_public_key_hex`, `nonce` |
+| Tạo AgentDID với `key_type` = `ed25519` | `PHOENIXKEY_AGENT_POP_V1:` | `owner_did`, `"agent"`, `purpose`, `key_type`, `initial_public_key_hex`, `nonce`, `pop_expires_at` |
+| Tạo DeviceDID (`POST /identity/device/create`) | `PHOENIXKEY_DEVICE_POP_V1:` | `owner_did`, `"device"`, `device_class`, `key_type`, `initial_public_key_hex`, `offer_id` = `""`, `nonce`, `pop_expires_at` |
+
+Khi chủ là tổ chức ký theo ngưỡng, `proposal_id` đứng ở chỗ `nonce` trong `PHOENIXKEY_KEY_ACCEPT:`. ServiceDID nhận khoá Ed25519 chỉ khi chủ là tổ chức như vậy; chủ là một người thì gửi khoá P-256 và không gửi `key_type`.
+
+**Thiết bị không màn hình xin ghép:**
+
+| Bước | Tiền tố | Các trường |
+|---|---|---|
+| `POST /device/enrollment-offers` | `PHOENIXKEY_DEVICE_POP_V1:` | `""` (chưa có chủ), `"device"`, `device_class`, `key_type`, `device_pubkey`, `""` (chưa có mã), `nonce`, `expires_at` |
+| Hỏi trạng thái (header `X-Device-Signature`) | `PHOENIXKEY_DEVICE_OFFER_POLL_V1:` | `offer_id` |
+| `POST /device/enrollment-offers/{offer_id}/confirm` | `PHOENIXKEY_DEVICE_POP_V1:` | `owner_did` của người đã nhận thiết bị, `"device"`, `device_class`, `key_type`, `device_pubkey`, `offer_id`, `nonce`, `expires_at` |
+
+- `expires_at` và `pop_expires_at` là giây Unix, phải lớn hơn giờ máy chủ và không quá 600 giây sau đó.
+- Khoá Ed25519: 32 byte viết 64 ký tự hex thường, chữ ký 64 byte (128 hex) trên chính thông điệp.
+- Khoá P-256: chữ ký DER (hex) trên SHA-256 của thông điệp; dạng `r ‖ s` thô bị từ chối. Khoá thiết bị viết dạng SEC1 nén, 66 ký tự hex thường.
 
 ### Mẫu OrgDID — `POST /identity/org/create` (single-owner)
 

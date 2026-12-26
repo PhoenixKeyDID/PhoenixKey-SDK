@@ -43,6 +43,23 @@ describe("find-module-imports", () => {
     ["service worker", 'navigator.serviceWorker.register("/sw.js");'],
     ["audio worklet module", 'ctx.audioWorklet.addModule("/p.js");'],
     ["importScripts", 'importScripts("w.js");'],
+    ["worker in parentheses", 'new (Worker)("/w.js");'],
+    ["worker under another name", 'const W=Worker;new W("/w.js");'],
+    ["worker taken out of globalThis", 'const{Worker:W}=globalThis;new W("/w.js");'],
+    ["worker taken out by a string key", 'const{"Worker":W}=globalThis;new W("/w.js");'],
+    ["worker taken out by a computed constant key", 'const{["Worker"]:W}=globalThis;new W("/w.js");'],
+    ["service worker under another name", 'const sw=navigator.serviceWorker;sw.register("/sw.js");'],
+    ["service worker through a string key", 'navigator.serviceWorker["register"]("/sw.js");'],
+    ["service worker container through a string key", 'navigator["serviceWorker"].register("/sw.js");'],
+    ["audio worklet module through a string key", 'ctx.audioWorklet["addModule"]("/p.js");'],
+    ["require through a string key", 'globalThis["require"]("pkg");'],
+    ["require through a template key", "globalThis[`require`](\"pkg\");"],
+    ["URL next to the module in parentheses", 'fetch(new (URL)("./w.wasm",import.meta.url));'],
+    ["URL next to the module under another name", 'const U=URL;fetch(new U("./w.wasm",import.meta.url));'],
+    ["URL.parse next to the module", 'fetch(URL.parse("./w.wasm",import.meta.url));'],
+    ["URL next to the module through a string key", 'fetch(new URL("./w.wasm",import.meta["url"]));'],
+    ["import.meta.resolve through a string key", 'import.meta["resolve"]("pkg");'],
+    ["import.meta.resolve in parentheses", '(import.meta).resolve("pkg");'],
     ["relative import: only one file is published", 'import"./chunk.js";'],
     ["esbuild helper of an unbundled require", "var r=x=>{throw Error('Dynamic require of \"'+x+'\" is not supported')};r(\"pkg\");"],
   ])("reports %s", (_name, source) => {
@@ -58,6 +75,13 @@ describe("find-module-imports", () => {
 
   it("does not mistake another `register` for the service worker", () => {
     expect(run('registry.register("/a");export{};')).toEqual({ status: 0, stderr: "" });
+  });
+
+  it("accepts `import.meta.url` as a first argument and loader names as plain string values", () => {
+    expect(run('console.log(import.meta.url);const names=["require","Worker"],o={kind:"Worker"};export{names,o};')).toEqual({
+      status: 0,
+      stderr: "",
+    });
   });
 
   it("exits 2, not 1, on a file it cannot parse or read", () => {
