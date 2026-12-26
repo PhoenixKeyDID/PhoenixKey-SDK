@@ -27,6 +27,8 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - `package.json` mang `"private": true`: `npm publish` gõ tay bị npm từ chối. Cài từ tarball của GitHub Releases không đổi.
 - Bài kiểm workflow nhận thêm các đường đăng gói gián tiếp (`npm run release`, `semantic-release`, `lerna publish`, `changesets/action`, lệnh ngắt dòng bằng `\`), `toJSON(secrets)` và quyền `id-token`.
 - Bài kiểm workflow đọc YAML đã phân tích: khối gập (`>`) được đọc thành một lệnh, chú thích bị bỏ qua, `id-token: none` không còn bị báo. Bắt thêm `npx np` và lệnh đăng gói giấu trong script của `package.json` hoặc trong `scripts/`. Phép tìm secret chạy trong thời gian tuyến tính và không bị `}}` nằm trong chuỗi hằng đánh lừa ([#84](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/84)).
+- Mức tối thiểu của `@noble/curves` nâng từ 1.6.0 lên 1.9.7, bản mà luật Ed25519 nghiêm đã được kiểm. `js-yaml` khai thẳng trong `devDependencies` ([#87](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/87)).
+- Bài kiểm workflow đọc thêm `.github/actions`, tên job, `pnpx np`, `np` trong dấu backtick hay `$(…)`, `secrets: inherit` viết hoa và secret nằm ở khoá YAML ([#87](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/87)).
 - Bỏ `.npmrc` của kho (trỏ GitHub Packages): không phụ thuộc nào nằm trong scope đó.
 - Bỏ `bun.lock`: CI và bản phát hành chỉ cài từ `package-lock.json`.
 
