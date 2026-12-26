@@ -70,6 +70,8 @@ const V = require(path.join(BUILD, "verifier.js"));
 const E = require(path.join(BUILD, "envelope.js"));
 
 // ── 3. Frozen clock and scripted network ──────────────────────────────────────
+// Each search succeeds with probability at least 1/8 per attempt: reaching the cap means a bug, not bad luck.
+const MAX_ATTEMPTS = 1000;
 const FIXED_NOW = 1760000000; // 2025-10-09T08:53:20Z
 let NOW = FIXED_NOW;
 Date.now = () => NOW * 1000;
@@ -740,8 +742,10 @@ async function buildTokenCases() {
       token: (() => {
         // First nonce whose signature uses `-` or `_`, so the standard-alphabet variant differs.
         let h, p, sig;
-        for (let i = 0; !/[-_]/.test(sig ?? ""); i++)
+        for (let i = 0; !/[-_]/.test(sig ?? ""); i++) {
+          if (i === MAX_ATTEMPTS) throw new Error(`${name}: no suitable signature in ${MAX_ATTEMPTS} attempts`);
           [h, p, sig] = mintToken({ header: baseHeader(), payload: { ...basePayload(), nonce: `n-respell-${i}` } }).split(".");
+        }
         const out = f(sig);
         if (out === sig) throw new Error(`${name}: variant equals the original`);
         return `${h}.${p}.${out}`;
@@ -867,11 +871,12 @@ async function buildTokenCases() {
   // Keys of small order: anyone can sign for them. The nonce is chosen so that
   // [k]A is the identity, which makes the equation hold without the cofactor too.
   const smallOrderKey = async (name, A, point) => {
-    for (let i = 0; ; i++) {
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
       const input = segments(`n-small-${i}`);
       const R = rB.toRawBytes();
       if (point.multiplyUnsafe(challenge(R, A, input)).equals(Point.ZERO)) return crafted(name, A, input, R, r);
     }
+    throw new Error(`${name}: no suitable nonce in ${MAX_ATTEMPTS} attempts`);
   };
   for (const [i, h] of ED25519_TORSION_SUBGROUP.entries()) {
     const A = new Uint8Array(Buffer.from(h, "hex"));

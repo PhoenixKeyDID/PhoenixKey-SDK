@@ -3,7 +3,7 @@
  * `LICENSE` đúng giấy phép đó, và không còn tên tổ chức đã chết trong mã nguồn.
  */
 
-import { readFileSync, readdirSync, statSync } from "fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "fs";
 import { join } from "path";
 
 const ROOT = join(__dirname, "..");
@@ -60,10 +60,10 @@ describe("tên tổ chức cũ và liên kết đã chết", () => {
 const PUBLISHES_TO_NPM = new RegExp(
   [
     // `npm publish`, `npm run release`, `yarn npm publish`, `lerna publish`…
-    String.raw`\b(npm|npx|pnpm|yarn|bun|bunx|lerna|changeset)\b[^\n|;&]*\s(publish|pub|release)(?![\w/])`,
+    String.raw`\b(npm|npx|pnpm|pnpx|yarn|bun|bunx|lerna|changeset)\b[^\n|;&]*\s(publish|pub|release)(?![\w/])`,
     // Công cụ `np`: qua trình chạy gói (`npx np`, `npm exec -- np`), hoặc đứng đầu một lệnh.
-    String.raw`\b(npx|bunx|npm\s+(exec|x)|pnpm\s+(dlx|exec)|yarn(\s+(dlx|run|exec))?|bun\s+x)(\s+-\S+)*\s+np(@\S+)?(?=\s|$)`,
-    String.raw`(^|[\n|;&(])\s*np(@\S+)?(?=\s|$)`,
+    String.raw`\b(npx|pnpx|bunx|npm\s+(exec|x)|pnpm\s+(dlx|exec)|yarn(\s+(dlx|run|exec))?|bun\s+x)(\s+-\S+)*\s+np(@[^\s)&;|]+)?(?=[\s)&;|\x60]|$)`,
+    String.raw`(^|[\n|;&(\x60])\s*np(@[^\s)&;|\x60]+)?(?=[\s)&;|\x60]|$)`,
     "semantic-release|release-it|changesets/action|npm-publish",
     String.raw`NODE_AUTH_TOKEN|NPM_TOKEN|registry\.npmjs\.org|npm\.pkg\.github\.com`,
   ].join("|"),
@@ -80,25 +80,26 @@ const publishingScripts = (manifest: { scripts?: Record<string, string> }) =>
     .filter(([, command]) => publishesToNpm(command))
     .map(([name]) => name);
 
-// Đi theo cây của jest (istanbul), ghim bởi package-lock.json; chỉ bài kiểm dùng.
 const { safeLoad } = require("js-yaml") as { safeLoad(text: string): unknown };
 
 /**
- * Mọi cặp khoá và giá trị vô hướng trong workflow, sau khi YAML đã gộp khối `>`
- * và bỏ chú thích. Phần tử của danh sách mang khoá `""`.
+ * Mọi cặp khoá và giá trị trong workflow, sau khi YAML đã gộp khối `>` và bỏ
+ * chú thích. Phần tử của danh sách mang khoá `""`; khoá có giá trị là danh sách
+ * hay khối con mang giá trị `""`, để tên job cũng được đọc.
  */
-function yamlScalars(text: string): { key: string; value: string }[] {
+function yamlEntries(text: string): { key: string; value: string }[] {
   const out: { key: string; value: string }[] = [];
   const walk = (key: string, node: unknown): void => {
+    const nested = node !== null && typeof node === "object";
+    out.push({ key, value: nested ? "" : String(node) });
     if (Array.isArray(node)) node.forEach((item) => walk("", item));
-    else if (node !== null && typeof node === "object") Object.entries(node).forEach(([k, v]) => walk(k, v));
-    else out.push({ key, value: String(node) });
+    else if (nested) Object.entries(node as object).forEach(([k, v]) => walk(k, v));
   };
   walk("", safeLoad(text));
   return out;
 }
 
-const workflowPublishes = (text: string) => yamlScalars(text).some(({ key, value }) => publishesToNpm(value) || publishesToNpm(key));
+const workflowPublishes = (text: string) => yamlEntries(text).some(({ key, value }) => publishesToNpm(value) || publishesToNpm(key));
 
 /**
  * Có biểu thức `${{ … }}` nào nhắc tên `secrets` ngoài chuỗi hằng không. Đọc một
@@ -124,23 +125,34 @@ function expressionReadsSecrets(s: string): boolean {
 
 /** `secrets.X`, `secrets['X']`, `toJSON(secrets)` và `secrets: inherit`. */
 const readsSecrets = (text: string) =>
-  yamlScalars(text).some(
+  yamlEntries(text).some(
     ({ key, value }) =>
-      expressionReadsSecrets(value) || /\bsecrets\s*[.[]/i.test(value) || (key === "secrets" && value === "inherit"),
+      [key, value].some((s) => expressionReadsSecrets(s) || /\bsecrets\s*[.[]/i.test(s) || s.includes(UNREADABLE_KEY)) ||
+      (key.toLowerCase() === "secrets" && value.toLowerCase() === "inherit"),
   );
 
 /** `id-token: write` cho phép đăng gói bằng danh tính của workflow, không cần khoá lưu sẵn. `none` thì không cấp gì. */
 const requestsIdToken = (text: string) =>
-  yamlScalars(text).some(
+  yamlEntries(text).some(
     ({ key, value }) => (key === "id-token" && value !== "none") || (key === "permissions" && value === "write-all"),
   );
 
+/** `js-yaml` đổi khoá là khối con thành chuỗi này và bỏ mất nội dung: không đọc được thì coi như có đọc secret. */
+const UNREADABLE_KEY = "[object Object]";
+
+const isYaml = (file: string) => /\.ya?ml$/i.test(file);
+/** Tệp YAML đọc theo cây; tệp khác (script của một action) đọc nguyên văn. */
+const automationPublishes = (file: string, text: string) => (isYaml(file) ? workflowPublishes(text) : publishesToNpm(text));
+const automationReadsSecrets = (file: string, text: string) =>
+  isYaml(file) ? readsSecrets(text) : expressionReadsSecrets(text) || /\bsecrets\s*[.[]/i.test(text);
+
 describe("kênh phát hành", () => {
-  const workflows = sourceFiles(".github/workflows");
+  // `.github/actions` chỉ có khi kho tự viết action; workflow gọi tới nó thì nó cũng chạy.
+  const workflows = [".github/workflows", ".github/actions"].filter((d) => existsSync(join(ROOT, d))).flatMap(sourceFiles);
 
   it("không workflow nào đăng lên registry npm hay đọc khoá npm", () => {
     expect(workflows).toContain(join(".github/workflows", "release.yml"));
-    const hits = workflows.filter((f) => workflowPublishes(read(f)));
+    const hits = workflows.filter((f) => automationPublishes(f, read(f)));
     expect(hits).toEqual([]);
   });
 
@@ -180,17 +192,55 @@ describe("kênh phát hành", () => {
     "npx --yes np@10 minor",
     "npm exec -- np",
     "npm ci && np patch",
+    "pnpx np",
+    "pnpx some-tool publish",
+    "echo $(npx np)",
+    "echo `np`",
+    "echo `np minor`",
+    "echo $(np)",
+    "echo $(npx np@10)",
   ])("phép quét nhận ra `%s`", (line) => {
     expect(publishesToNpm(line)).toBe(true);
   });
 
-  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack", "npx npm-check", "echo np"])("phép quét bỏ qua `%s`", (line) => {
+  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack", "npx npm-check", "echo np", "pnpx npm-check", "echo `npm -v`"])("phép quét bỏ qua `%s`", (line) => {
     expect(publishesToNpm(line)).toBe(false);
   });
 
+  it.each([
+    ["job chỉ mang tên", "jobs:\n  npm-publish:\n    runs-on: ubuntu-latest\n"],
+    ["khoá có giá trị là danh sách", "npm-publish: [a, b]\n"],
+  ])("đọc cả khoá có giá trị là khối con: %s", (_name, text) => {
+    expect(workflowPublishes(text)).toBe(true);
+  });
+
+  it("tệp của action: YAML đọc theo cây, script đọc nguyên văn", () => {
+    const action = "runs:\n  using: composite\n  steps:\n    - run: npm publish\n";
+    expect(automationPublishes(".github/actions/x/action.yml", action)).toBe(true);
+    expect(automationPublishes(".github/actions/x/action.yaml", "# npm publish\nname: x\n")).toBe(false);
+    expect(automationPublishes(".github/actions/x/run.sh", "set -e\nnpm publish\n")).toBe(true);
+    expect(automationPublishes(".github/actions/x/run.sh", "npm ci\n")).toBe(false);
+    expect(automationReadsSecrets(".github/actions/x/run.sh", "echo ${{ toJSON(secrets) }}\n")).toBe(true);
+    expect(automationReadsSecrets(".github/actions/x/run.sh", "npm ci\n")).toBe(false);
+  });
+
+  it.each([
+    ["viết hoa", "jobs:\n  a:\n    Secrets: INHERIT\n"],
+    ["biểu thức nằm ở khoá", '? "${{ toJSON(secrets) }}"\n: x\n'],
+    ["truy cập nằm ở khoá", '? "secrets.X"\n: x\n'],
+    ["khoá là danh sách", '? ["${{ secrets.X }}", b]\n: x\n'],
+    ["khoá là khối con, không đọc lại được", '? {a: "${{ secrets.X }}"}\n: x\n'],
+  ])("nhận ra chỗ đọc secret ở dạng lạ: %s", (_name, text) => {
+    expect(readsSecrets(text)).toBe(true);
+  });
+
+  it("khai báo `secrets:` của workflow dùng lại không phải là đọc secret", () => {
+    expect(readsSecrets("on:\n  workflow_call:\n    secrets:\n      token:\n        required: false\n")).toBe(false);
+  });
+
   it("không workflow nào đọc secret của kho hay xin danh tính OIDC", () => {
-    expect(workflows.filter((f) => readsSecrets(read(f)))).toEqual([]);
-    expect(workflows.filter((f) => requestsIdToken(read(f)))).toEqual([]);
+    expect(workflows.filter((f) => automationReadsSecrets(f, read(f)))).toEqual([]);
+    expect(workflows.filter((f) => isYaml(f) && requestsIdToken(read(f)))).toEqual([]);
   });
 
   it.each(["${{ secrets.X }}", "${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "${{ format('{0}', toJSON(secrets)) }}", "${{ format('}} {0}', toJSON(secrets)) }}", "${{ format('it''s }} {0}', toJSON(secrets)) }}", "${{ github.sha }} ${{ toJSON(secrets) }}", "secrets: inherit"])("nhận ra chỗ đọc secret `%s`", (line) => {
