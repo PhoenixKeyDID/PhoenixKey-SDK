@@ -42,10 +42,21 @@ relationship. The relationships themselves are defined by
 | Code | Name | Public key bytes | Signature bytes | Status |
 |---|---|---|---|---|
 | `0x0000` | none | | | invalid, always reject |
+| `0x0001`–`0x0300` | | | | reserved, never a signature suite, reject |
 | `0x0301` | `ED25519` | 32 bytes, [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) encoding | 64 bytes | assigned |
 | `0x0302` | `ECDSA_P256` | 33 bytes, SEC1 compressed (`02` or `03`, then x) | 64 bytes, `r ‖ s`, each 32 bytes big-endian; not DER | assigned |
 | `0x0303` | `ED25519_MLDSA44` | not specified yet | not specified yet | number reserved, reject until specified |
 | `0x0304`–`0x03FF` | | | | unassigned signature suites, reject |
+| `0x0400`–`0xFFFF` | | | | reserved, reject |
+
+`ED25519` is pure Ed25519: the message is signed directly, without hashing it first. RFC
+8032 leaves some edge cases to the implementation, so two verifiers could disagree on a
+signature that was crafted on purpose. Here a verifier:
+
+- rejects `S ≥ L`, and any `A` or `R` that is not a canonical point encoding;
+- rejects a public key `A` of small order;
+- checks the equation without the cofactor, `[S]B = R + [k]A`. Some libraries multiply both
+  sides by 8, so check which one yours does.
 
 `ECDSA_P256` is ECDSA over P-256 with SHA-256 (ES256). Two details matter for
 interoperability:
@@ -66,11 +77,22 @@ the wrong field is unknown there instead of naming another algorithm.
 
 ## Which key signs in
 
-The `authentication` relationship of a `did:phoenix` document lists `#device-key`, a P-256
-key. A sign-in signature therefore uses purpose `AUTHENTICATE` (`0x0001`) and suite
-`ECDSA_P256` (`0x0302`). `#controller-key` is Ed25519 and is not listed under
-`authentication`, so it does not sign in. See the example document in
-[`method.md`](./method.md#3-did-document), section 3.
+The `authentication` relationship of a `did:phoenix` document lists `#device-key`. A sign-in
+signature uses purpose `AUTHENTICATE` (`0x0001`) and the suite that matches the `type` of
+that key. Never infer the suite from the purpose:
+
+| `type` of the key in the DID document | Suite |
+|---|---|
+| `EcdsaSecp256r1VerificationKey2019` | `ECDSA_P256` (`0x0302`) |
+| `Ed25519VerificationKey2020` | `ED25519` (`0x0301`) |
+| anything else | reject |
+
+A person's `#device-key` is a P-256 key held by the phone. A child DID, such as a service or
+a device, may have an Ed25519 `#device-key`. Reject the signature when its suite does not
+match the key type.
+
+`#controller-key` is also Ed25519, but it is not listed under `authentication`, so it does
+not sign in. See the example document in [`method.md`](./method.md#3-did-document), section 3.
 
 These codes do not change the message format in
 [`RP-AUTH-ENVELOPE.md`](./RP-AUTH-ENVELOPE.md), which carries neither code.

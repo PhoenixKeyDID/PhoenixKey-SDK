@@ -211,7 +211,7 @@ Submit a Cardano transaction setting `revoked_ms` in the TAAD datum. Requires cu
 
 ## 5. Security Considerations
 
-- **Hardware-bound keys.** The `hw-key` private key is generated in and permanently bound to a device Secure Enclave (Apple SEP / Android StrongBox). It cannot be exported.
+- **Hardware-bound keys.** The private key behind a PersonDID's `#device-key` is generated in and permanently bound to a device Secure Enclave (Apple SEP / Android StrongBox). It cannot be exported.
 - **Replay prevention.** Every TAAD state transition increments a monotonic sequence number enforced by the on-chain validator. Transactions with `seq ≤ on-chain seq` are rejected.
 - **Guardian suspension.** Guardians may suspend a DID, but cancel and recovery operations bypass the suspension check, preventing permanent lockout.
 - **Recovery security.** No PPT adversary can forge a valid key-rotation transaction without the current hardware key, a threshold of guardian signatures, or breaking Ed25519 / BLAKE2b-256.
