@@ -184,10 +184,12 @@ def test_vector_set_is_not_vacuous():
 
 
 @pytest.mark.parametrize(
-    "name", ["gid_number_is_rejected", "gid_object_is_rejected", "gid_array_is_rejected", "gid_null_is_rejected"]
+    "name",
+    [f"{claim}_{kind}_is_rejected" for claim in ("gid", "jti") for kind in ("number", "object", "array", "null", "empty_string")],
 )
-def test_non_string_gid_fails_the_token(name):
-    # Dropping a non-string gid would let a cross-app token pass a `gid is None` sign-in check.
+def test_bad_id_claim_fails_the_token(name):
+    # Dropping a bad gid would let a cross-app token pass a `gid is None` sign-in check;
+    # dropping a bad jti would switch off a relying party's replay check.
     case = next(c for c in _V["app_token"] if c["name"] == name)
     assert case["expected"] == {"ok": False, "error": {"name": "PhoenixKeyError", "code": "malformed_token", "status": 0}}
 

@@ -56,3 +56,45 @@ describe("tên tổ chức cũ và liên kết đã chết", () => {
     expect(JSON.parse(read("package.json")).homepage).not.toContain("docs.phoenixkey.me");
   });
 });
+
+const PUBLISHES_TO_NPM =
+  /\b(npm|pnpm|yarn|bun)\b[^\n|;&]*\s(publish|pub)\b|npm-publish|NODE_AUTH_TOKEN|NPM_TOKEN|registry\.npmjs\.org|npm\.pkg\.github\.com/i;
+
+describe("kênh phát hành", () => {
+  const workflows = sourceFiles(".github/workflows");
+
+  it("không workflow nào đăng lên registry npm hay đọc khoá npm", () => {
+    expect(workflows).toContain(join(".github/workflows", "release.yml"));
+    const hits = workflows.filter((f) => PUBLISHES_TO_NPM.test(read(f)));
+    expect(hits).toEqual([]);
+  });
+
+  it.each([
+    "npm publish",
+    "npm --registry=https://r.example publish",
+    "npm publish release/a.tgz --provenance",
+    "npm pub",
+    "yarn npm publish",
+    "uses: JS-DevTools/npm-publish@v3",
+  ])("phép quét nhận ra `%s`", (line) => {
+    expect(line).toMatch(PUBLISHES_TO_NPM);
+  });
+
+  it.each(["npm ci --ignore-scripts", "npm run build && gh release create v1", "npm pack"])("phép quét bỏ qua `%s`", (line) => {
+    expect(line).not.toMatch(PUBLISHES_TO_NPM);
+  });
+
+  it("không workflow nào đọc secret của kho", () => {
+    expect(workflows.filter((f) => /\bsecrets\s*(\.|\[)|secrets:\s*inherit/.test(read(f)))).toEqual([]);
+  });
+
+  it("kho không mang .npmrc trỏ registry riêng", () => {
+    expect(readdirSync(ROOT)).not.toContain(".npmrc");
+  });
+
+  it("chỉ có một lockfile, đúng cái mà `npm ci` của CI đọc", () => {
+    const lockfiles = ["package-lock.json", "npm-shrinkwrap.json", "bun.lock", "bun.lockb", "yarn.lock", "pnpm-lock.yaml"];
+    const names = readdirSync(ROOT);
+    expect(lockfiles.filter((f) => names.includes(f))).toEqual(["package-lock.json"]);
+  });
+});

@@ -67,6 +67,7 @@ class AppTokenClaims:
     #: Already normalised by :func:`key_role_from_claim` (unknown/absent -> ``"viewer"``).
     key_role: KeyRole
     #: Unique id of this token (``jti``, a random UUID per token): refuse a replay inside its lifetime.
+    #: A ``jti`` that is present but is not a non-empty string fails verification (``malformed_token``).
     jti: str | None = None
     #: Kind of identity behind ``sub`` (``person``, ``org``, ``service`` ...), signed by the server.
     subject_type: str | None = None
@@ -74,7 +75,7 @@ class AppTokenClaims:
     scope: str | None = None
     #: Cross-app grant id (``gid``): present only on a delegated cross-app token, never on a fresh sign-in
     #: the user approved on their phone. Reject tokens carrying it when you need a real user sign-in.
-    #: A ``gid`` claim that is present but not a string fails verification (``malformed_token``).
+    #: A ``gid`` claim that is present but is not a non-empty string fails verification (``malformed_token``).
     gid: str | None = None
 
 
@@ -146,6 +147,22 @@ def _warn_unpinned(message: str) -> None:
 
 def _malformed(message: str) -> PhoenixKeyError:
     return PhoenixKeyError(status=0, code="malformed_token", message=message)
+
+
+def _optional_id_claim(payload: Mapping[str, Any], name: str) -> str | None:
+    """Read an identifier claim (``jti``, ``gid``): absent is ``None``, a non-empty
+    string is its value, anything else present (number, object, array, ``null``,
+    ``""``) fails the token. Integrators branch on whether these claims are there: a
+    dropped ``gid`` would make a delegated cross-app token read like a sign-in, and a
+    dropped ``jti`` would switch replay protection off. ``""`` counts as malformed, not
+    as absent, because the server refuses to mint a blank grant id and always sets a
+    UUID ``jti``."""
+    if name not in payload:
+        return None
+    value = payload[name]
+    if isinstance(value, str) and value != "":
+        return value
+    raise _malformed(f"app_token claim '{name}' is present but is not a non-empty string")
 
 
 def _split_token(token: str) -> tuple[dict[str, Any], dict[str, Any], bytes, bytes]:
@@ -310,13 +327,9 @@ class AppTokenVerifier:
             v = payload.get(name)
             return v if isinstance(v, str) else None
 
-        # ``gid`` marks a delegated cross-app token, and integrators reject those in
-        # a sign-in by testing ``claims.gid is not None``. Dropping a non-string
-        # ``gid`` (as the other optional claims are) would turn a cross-app token
-        # into something that reads like a sign-in, so a present ``gid`` of any
-        # other type (number, object, array, null) fails the whole token instead.
-        if "gid" in payload and not isinstance(payload["gid"], str):
-            raise _malformed("app_token claim 'gid' is present but is not a string")
+        # Read before the claims are assembled: a bad one fails the whole token.
+        jti = _optional_id_claim(payload, "jti")
+        gid = _optional_id_claim(payload, "gid")
 
         iat = payload.get("iat")
         return AppTokenClaims(
@@ -329,10 +342,10 @@ class AppTokenVerifier:
             nonce=opt_s("nonce"),
             key_id=opt_s("key_id"),
             key_role=key_role_from_claim(payload.get("key_role")),
-            jti=opt_s("jti"),
+            jti=jti,
             subject_type=opt_s("subject_type"),
             scope=opt_s("scope"),
-            gid=opt_s("gid"),
+            gid=gid,
         )
 
     def _resolve_pubkey(self, kid: object) -> bytes:

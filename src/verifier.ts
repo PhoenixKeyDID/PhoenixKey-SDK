@@ -448,7 +448,8 @@ export type AppTokenClaims = {
    * Unique id of this token (`jti`, a random UUID per token). Use it to refuse
    * a replay of the same token inside its lifetime (at most 15 minutes).
    * Absent only on a token that did not carry one; the server sets it on every
-   * `app_token` it mints today.
+   * `app_token` it mints today. A `jti` that is present but is not a non-empty
+   * string fails verification with `malformed_token`; it is never dropped.
    */
   jti?: string;
   /**
@@ -464,7 +465,8 @@ export type AppTokenClaims = {
    * user opened earlier), never on a sign-in the user just approved on their
    * phone. Such a token has no `nonce`. An app that needs a real user sign-in
    * must reject a token that carries `gid`. A `gid` claim that is present but
-   * not a string fails verification with `malformed_token`; it is never dropped.
+   * is not a non-empty string fails verification with `malformed_token`; it is
+   * never dropped.
    */
   gid?: string;
 };
@@ -755,18 +757,9 @@ export class AppTokenVerifier {
       });
     }
 
-    // `gid` marks a delegated cross-app token, and integrators reject those in a
-    // sign-in by testing `claims.gid !== undefined`. Dropping a non-string `gid`
-    // (as the other optional claims are) would turn a cross-app token into
-    // something that reads like a sign-in, so a present `gid` of any other type
-    // (number, object, array, null) fails the whole token instead.
-    if (payload.gid !== undefined && typeof payload.gid !== "string") {
-      throw new PhoenixKeyError({
-        status: 0,
-        code: "malformed_token",
-        message: "app_token claim 'gid' is present but is not a string",
-      });
-    }
+    // Read before the claims are assembled: a bad one fails the whole token.
+    const jti = optionalIdClaim(payload, "jti");
+    const gid = optionalIdClaim(payload, "gid");
 
     return {
       iss: typeof payload.iss === "string" ? payload.iss : "",
@@ -783,10 +776,10 @@ export class AppTokenVerifier {
       key_role: keyRoleFromClaim(
         typeof payload.key_role === "string" ? payload.key_role : undefined,
       ),
-      jti: typeof payload.jti === "string" ? payload.jti : undefined,
+      jti,
       subject_type: typeof payload.subject_type === "string" ? payload.subject_type : undefined,
       scope: typeof payload.scope === "string" ? payload.scope : undefined,
-      gid: payload.gid as string | undefined,
+      gid,
     };
   }
 
@@ -945,6 +938,26 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 
 function isJsonObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Read an identifier claim (`jti`, `gid`): absent is `undefined`, a non-empty
+ * string is its value, anything else present (number, object, array, `null`,
+ * `""`) fails the token. Integrators branch on whether these claims are there:
+ * a dropped `gid` would make a delegated cross-app token read like a sign-in,
+ * and a dropped `jti` would switch replay protection off. `""` counts as
+ * malformed, not as absent, because the server refuses to mint a blank grant id
+ * and always sets a UUID `jti`.
+ */
+function optionalIdClaim(payload: Record<string, unknown>, name: "jti" | "gid"): string | undefined {
+  const value = payload[name];
+  if (value === undefined) return undefined;
+  if (typeof value === "string" && value !== "") return value;
+  throw new PhoenixKeyError({
+    status: 0,
+    code: "malformed_token",
+    message: `app_token claim '${name}' is present but is not a non-empty string`,
+  });
 }
 
 function splitToken(token: string): {

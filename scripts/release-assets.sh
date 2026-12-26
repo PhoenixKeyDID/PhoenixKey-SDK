@@ -10,7 +10,7 @@
 # then always resolves, and `releases/download/v<version>/<name>` pins one.
 #
 # Expects `npm run build` to have run (dist/ present). Uses only tools the
-# repo already has (tsup, npm) plus openssl and shasum/sha256sum.
+# repo already has (tsup, npm, typescript) plus openssl and shasum/sha256sum.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -18,7 +18,7 @@ out=release
 rm -rf "$out" dist/browser
 mkdir -p "$out"
 # dist/browser/ is scratch for step 2 only. `files` in package.json ships dist/,
-# so leaving it behind would put it in any later `npm pack` / `npm publish`.
+# so leaving it behind would put it in any later `npm pack`.
 trap 'rm -rf dist/browser' EXIT
 
 for f in dist/index.js dist/index.mjs dist/index.d.ts dist/verifier.js dist/verifier.mjs dist/verifier.d.ts; do
@@ -32,14 +32,8 @@ mv "$out/$tarball" "$out/phoenixkey-sdk.tgz"
 # 2. browser module: every dependency bundled, nothing left to resolve.
 npx tsup --config scripts/tsup.browser.config.mjs >/dev/null
 browser=$(ls dist/browser/index.*js)
-# A bare import left in the bundle would fail in a browser without an import map.
-# Catches `from "x"`, `import "x"`, `import("x")`, with double or single quotes.
-bare_import="(from|import)[[:space:]]*\\(?[[:space:]]*[\"'][^./\"'][^\"']*[\"']"
-if grep -Eq "$bare_import" "$browser"; then
-  echo "browser bundle still imports a package:" >&2
-  grep -Eo "$bare_import" "$browser" | sort -u >&2
-  exit 1
-fi
+# One file is published, so any import left in it would fail in a browser.
+node scripts/find-module-imports.cjs "$browser"
 cp "$browser" "$out/phoenixkey-sdk.browser.mjs"
 rm -rf dist/browser
 

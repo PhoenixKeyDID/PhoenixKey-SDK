@@ -63,9 +63,21 @@ describe("AppTokenVerifier — shared vectors", () => {
     expect(warnings).toHaveLength(c.warnings_emitted);
   });
 
-  // A cross-app token must never read as a sign-in: a non-string `gid` fails the
-  // token, it is not dropped to `undefined`. Pins the vectors, not only `src/`.
-  it.each(["gid_number_is_rejected", "gid_object_is_rejected", "gid_array_is_rejected", "gid_null_is_rejected"])(
+  // A cross-app token must never read as a sign-in: a `gid` that is not a
+  // non-empty string fails the token, it is not dropped to `undefined`. Same for
+  // `jti`, which relying parties use to refuse a replay. Pins the vectors, not only `src/`.
+  it.each([
+    "gid_number_is_rejected",
+    "gid_object_is_rejected",
+    "gid_array_is_rejected",
+    "gid_null_is_rejected",
+    "gid_empty_string_is_rejected",
+    "jti_number_is_rejected",
+    "jti_object_is_rejected",
+    "jti_array_is_rejected",
+    "jti_null_is_rejected",
+    "jti_empty_string_is_rejected",
+  ])(
     "%s is a malformed_token vector",
     (name) => {
       const c = vectors.app_token.find((x) => x.name === name);
