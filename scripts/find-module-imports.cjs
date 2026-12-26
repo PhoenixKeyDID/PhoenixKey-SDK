@@ -3,9 +3,14 @@
 //
 //   node scripts/find-module-imports.cjs <file>
 //
-// Reads the syntax tree instead of matching text, so it sees every spelling
-// (`import`, `export … from`, `import("x")`, `import(`x`)`, `import(expr)`,
-// `require("x")`) and ignores the same words inside strings and comments.
+// Reads the syntax tree instead of matching text, so the same words inside
+// strings and comments do not count. It reports:
+//   - `import`, `export … from`, `import(…)` with any argument;
+//   - any use of the names `require`, `createRequire`, `importScripts`, called
+//     or not (`(0,require)("x")`, `module.require`, `const r=require`);
+//   - `import.meta.resolve` and `new URL(…, import.meta.url)`.
+// It does not see a loader reached through a computed name (`m["req"+"uire"]`,
+// `eval`): it catches what a bundler leaves behind, not hidden code.
 // It also reports the helper esbuild emits for a `require` it could not bundle:
 // minifying renames that call, but its "Dynamic require of" message stays.
 "use strict";
@@ -13,10 +18,26 @@
 const { readFileSync } = require("fs");
 const ts = require("typescript");
 
+const LOADER_NAMES = new Set(["require", "createRequire", "importScripts"]);
+
+function isImportMeta(node, property) {
+  return (
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === property &&
+    ts.isMetaProperty(node.expression) &&
+    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+  );
+}
+
 function findModuleImports(source) {
-  const file = ts.createSourceFile("bundle.mjs", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
-  if (file.parseDiagnostics.length > 0) {
-    throw new Error("not parseable as JavaScript: " + ts.flattenDiagnosticMessageText(file.parseDiagnostics[0].messageText, " "));
+  const file = ts.createSourceFile("bundle.mjs", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const { diagnostics } = ts.transpileModule(source, {
+    fileName: "bundle.mjs",
+    reportDiagnostics: true,
+    compilerOptions: { allowJs: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
+  });
+  if (diagnostics.length > 0) {
+    throw new Error("not parseable as JavaScript: " + ts.flattenDiagnosticMessageText(diagnostics[0].messageText, " "));
   }
   const found = [];
   const report = (node) => {
@@ -26,10 +47,17 @@ function findModuleImports(source) {
   const visit = (node) => {
     if (ts.isImportDeclaration(node) || (ts.isExportDeclaration(node) && node.moduleSpecifier)) {
       report(node);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      report(node);
+    } else if (ts.isIdentifier(node) && LOADER_NAMES.has(node.text)) {
+      report(node.parent);
+    } else if (isImportMeta(node, "resolve")) {
+      report(node.parent);
     } else if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "URL" &&
+      (node.arguments || []).slice(1).some((a) => isImportMeta(a, "url"))
     ) {
       report(node);
     } else if (

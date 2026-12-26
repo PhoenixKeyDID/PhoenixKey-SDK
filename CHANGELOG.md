@@ -11,7 +11,8 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 ### Phát hành
 
 - GitHub Releases là kênh phát hành duy nhất. Bỏ job `npm-public` khỏi `release.yml`; không job nào còn đọc secret của kho. `python-test` chờ `build` xong mới chạy.
-- Phép kiểm "module trình duyệt không còn import" đọc cây cú pháp (`scripts/find-module-imports.cjs`) thay cho biểu thức chính quy, nên bắt cả ``import(`x`)``, `import(biến)` và `require("x")`.
+- Phép kiểm "module trình duyệt không còn import" đọc cây cú pháp (`scripts/find-module-imports.cjs`) thay cho biểu thức chính quy, nên bắt cả ``import(`x`)``, `import(biến)`, mọi chỗ dùng tên `require` / `createRequire` / `importScripts`, `import.meta.resolve` và `new URL(…, import.meta.url)`. Không bắt bộ nạp gọi qua tên ghép lúc chạy hay `eval`.
+- Bỏ `.npmrc` của kho (trỏ GitHub Packages): không phụ thuộc nào nằm trong scope đó.
 - Bỏ `bun.lock`: CI và bản phát hành chỉ cài từ `package-lock.json`.
 
 ## 0.11.0 — 2026-12-25

@@ -62,8 +62,12 @@ describe("kênh phát hành", () => {
 
   it("không workflow nào đăng lên registry npm hay đọc khoá npm", () => {
     expect(workflows).toContain(join(".github/workflows", "release.yml"));
-    const hits = workflows.filter((f) => /\bnpm\s+publish\b|secrets\.\w*NPM|registry\.npmjs\.org/i.test(read(f)));
+    const hits = workflows.filter((f) => /\b(npm|pnpm|yarn|bun)\s+(npm\s+)?publish\b|NODE_AUTH_TOKEN|NPM_TOKEN|secrets\.\w*NPM|registry\.npmjs\.org|npm\.pkg\.github\.com/i.test(read(f)));
     expect(hits).toEqual([]);
+  });
+
+  it("kho không mang .npmrc trỏ registry riêng", () => {
+    expect(readdirSync(ROOT)).not.toContain(".npmrc");
   });
 
   it("chỉ có một lockfile, đúng cái mà `npm ci` của CI đọc", () => {

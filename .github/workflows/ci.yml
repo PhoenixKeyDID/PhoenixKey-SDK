@@ -42,15 +42,8 @@ jobs:
       # phụ thuộc. `--ignore-scripts`: không chạy script cài nào của phụ thuộc;
       # script duy nhất trong cây (postinstall của esbuild) chỉ là bước kiểm
       # tuỳ chọn, tệp nhị phân của nền tảng tới từ optionalDependency.
-      #
-      # `NPM_TOKEN` rỗng là CỐ Ý: `.npmrc` có dòng thay thế biến cho registry
-      # GitHub Packages của scope `@phoenixkeydid`. Không phụ thuộc nào của kho
-      # nằm trong scope đó, nên lượt cài không cần thẻ; đặt rỗng để npm không
-      # cảnh báo biến chưa khai.
       - name: Cài phụ thuộc
         run: npm ci --ignore-scripts --no-audit --no-fund
-        env:
-          NPM_TOKEN: ""
 
       - name: Kiểm kiểu (tsc --noEmit)
         run: npm run typecheck

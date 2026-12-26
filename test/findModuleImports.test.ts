@@ -28,6 +28,15 @@ describe("find-module-imports", () => {
     ["template-literal import", "import(`pkg`);"],
     ["computed import", "const n='pkg';import(n);"],
     ["require", 'const a=require("pkg");'],
+    ["require behind a comma", 'const a=(0,require)("pkg");'],
+    ["require in parentheses", 'const a=(require)("pkg");'],
+    ["require under another name", 'const r=require;r("pkg");'],
+    ["module.require", 'module.require("pkg");'],
+    ["globalThis.require", 'globalThis.require("pkg");'],
+    ["a require made from createRequire", 'mod.createRequire(import.meta.url)("pkg");'],
+    ["import.meta.resolve", 'import.meta.resolve("pkg");'],
+    ["worker file next to the module", 'new Worker(new URL("./w.js",import.meta.url));'],
+    ["importScripts", 'importScripts("w.js");'],
     ["relative import: only one file is published", 'import"./chunk.js";'],
     ["esbuild helper of an unbundled require", "var r=x=>{throw Error('Dynamic require of \"'+x+'\" is not supported')};r(\"pkg\");"],
   ])("reports %s", (_name, source) => {
@@ -37,7 +46,7 @@ describe("find-module-imports", () => {
   });
 
   it("accepts a self-contained module, including the words inside strings and comments", () => {
-    const r = run("/* import 'pkg' */const s=\"from 'pkg'\",t=`require(\"pkg\")`;console.log(import.meta.url);export{s,t};");
+    const r = run("/* import 'pkg' */const s=\"from 'pkg'\",t=`require(\"pkg\")`;console.log(import.meta.url,new URL(\"https://a.example\"));export{s,t};");
     expect(r).toEqual({ status: 0, stderr: "" });
   });
 

@@ -42,10 +42,7 @@ CLAUDE.md
 # package-lock.json IS committed: CI and the release install with `npm ci`, so
 # the browser module (which bundles @noble/* and fetch-event-source) is built
 # from the exact versions recorded there. `npm pack` never ships a lockfile.
-yarn.lock
-pnpm-lock.yaml
-bun.lock
-bun.lockb
+# Other tools' lockfiles are not ignored: a stray one must show in `git status`.
 
 # Internal planning doc — keep local only
 PLAN.md
