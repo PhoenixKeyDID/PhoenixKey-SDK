@@ -72,7 +72,7 @@ const joinContinuations = (s: string) => s.replace(/\\\r?\n\s*/g, " ");
 const publishesToNpm = (s: string) => PUBLISHES_TO_NPM.test(joinContinuations(s));
 
 /** `secrets.X`, `secrets['X']`, `toJSON(secrets)` và `secrets: inherit`. */
-const readsSecrets = (s: string) => /\$\{\{[^}]*\bsecrets\b|\bsecrets\s*(\.|\[)|\bsecrets\s*:\s*inherit/i.test(s);
+const readsSecrets = (s: string) => /\$\{\{(?:(?!\}\})[\s\S])*\bsecrets\b|\bsecrets\s*(\.|\[)|\bsecrets\s*:\s*inherit/i.test(s);
 
 /** `id-token: write` cho phép đăng gói bằng danh tính của workflow, không cần khoá lưu sẵn. */
 const requestsIdToken = (s: string) => /\bid-token\b|\bpermissions\s*:\s*["']?write-all/i.test(s);
@@ -112,8 +112,12 @@ describe("kênh phát hành", () => {
     expect(workflows.filter((f) => requestsIdToken(read(f)))).toEqual([]);
   });
 
-  it.each(["${{ secrets.X }}", "${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "secrets: inherit"])("nhận ra chỗ đọc secret `%s`", (line) => {
+  it.each(["${{ secrets.X }}", "${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "${{ format('{0}', toJSON(secrets)) }}", "secrets: inherit"])("nhận ra chỗ đọc secret `%s`", (line) => {
     expect(readsSecrets(line)).toBe(true);
+  });
+
+  it("chữ `secrets` nằm ngoài biểu thức thì không tính", () => {
+    expect(readsSecrets("run: echo ${{ github.sha }} # no secrets here")).toBe(false);
   });
 
   it.each(["id-token: write", "permissions: write-all"])("nhận ra quyền `%s`", (line) => {

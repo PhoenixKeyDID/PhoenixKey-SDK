@@ -143,10 +143,12 @@ Hai vectơ để đối chiếu bộ dựng của bạn:
 |---|---|---|
 | Chung | `PHOENIXKEY_CHILD_DID_CREATE:` | `owner_did`, `entity_type`, `label`, `nonce`, `initial_public_key_hex` (`""` khi không gửi) |
 | Agent có `key_type` hoặc `purpose` | như trên | thêm `key_type`, `purpose` |
-| Device có `key_type` hoặc `device_class` | như trên | thêm `key_type`, `device_class`, `enrollment_offer_id` |
+| Device có `key_type`, `device_class` hoặc `enrollment_offer_id` | như trên | thêm `key_type`, `device_class`, `enrollment_offer_id` |
 | Nhận thiết bị xin ghép (`POST /device/enrollment-offers/{offer_id}/claim`) | như trên | tám trường của dòng Device; khoá, `key_type`, `device_class` lấy từ lời xin ghép, `enrollment_offer_id` là `offer_id` |
 
-**Khoá mới tự ký để chứng minh có khoá bí mật** (trường `new_key_signature`, thiếu hoặc sai trả 403 mã `2027`). Khuôn phụ thuộc loại DID và loại khoá:
+`key_type` và `purpose` chỉ tính là có khi khác rỗng. `device_class` và `enrollment_offer_id` tính là có ngay khi trường xuất hiện trong thân yêu cầu, kể cả `""`: không dùng thì bỏ hẳn trường đó.
+
+**Khoá mới tự ký để chứng minh có khoá bí mật** (trường `new_key_signature`). Chữ ký sai luôn trả 403 mã `2027`. Thiếu chữ ký thì các khuôn `…_POP_V1:` luôn từ chối, còn các khuôn `PHOENIXKEY_KEY_ACCEPT…:` chỉ từ chối khi máy chủ bật `require_new_key_proof` (đọc ở `GET /api/v1/public/flags`). Luôn gửi chữ ký, và đừng coi một khoá đã gắn là bằng chứng rằng khoá đó từng tự ký. Khuôn phụ thuộc loại DID và loại khoá:
 
 | Việc | Tiền tố | Các trường |
 |---|---|---|
@@ -154,6 +156,7 @@ Hai vectơ để đối chiếu bộ dựng của bạn:
 | `POST /keys/rotate` | `PHOENIXKEY_KEY_ACCEPT:` | `user_did`, `new_public_key_hex`, `nonce`, `op_seq` |
 | `POST /identity/recover-device` theo `user_did` | `PHOENIXKEY_KEY_ACCEPT:` | `user_did`, `new_hw_public_key_hex`, `nonce` |
 | `POST /identity/recover-device` theo `username` | `PHOENIXKEY_KEY_ACCEPT_USERNAME:` | `username` (chữ thường, cắt khoảng trắng hai đầu), `new_hw_public_key_hex`, `nonce` |
+| `POST /identity/recover-device` theo `document` | `PHOENIXKEY_KEY_ACCEPT_DOCUMENT:` | loại giấy tờ, rồi từng cặp tên trường, giá trị (sau khi máy chủ chuẩn hoá, xếp theo tên trường), `new_hw_public_key_hex`, `nonce` |
 | Tạo ServiceDID; tạo AgentDID không gửi `key_type` | `PHOENIXKEY_KEY_ACCEPT:` | `owner_did`, `entity_type`, `initial_public_key_hex`, `nonce` |
 | Tạo AgentDID với `key_type` = `ed25519` | `PHOENIXKEY_AGENT_POP_V1:` | `owner_did`, `"agent"`, `purpose`, `key_type`, `initial_public_key_hex`, `nonce`, `pop_expires_at` |
 | Tạo DeviceDID (`POST /identity/device/create`) | `PHOENIXKEY_DEVICE_POP_V1:` | `owner_did`, `"device"`, `device_class`, `key_type`, `initial_public_key_hex`, `offer_id` = `""`, `nonce`, `pop_expires_at` |
@@ -170,7 +173,7 @@ Khi chủ là tổ chức ký theo ngưỡng, `proposal_id` đứng ở chỗ `n
 
 - `expires_at` và `pop_expires_at` là giây Unix, phải lớn hơn giờ máy chủ và không quá 600 giây sau đó.
 - Khoá Ed25519: 32 byte viết 64 ký tự hex thường, chữ ký 64 byte (128 hex) trên chính thông điệp.
-- Khoá P-256: chữ ký DER (hex) trên SHA-256 của thông điệp; dạng `r ‖ s` thô bị từ chối. Khoá thiết bị viết dạng SEC1 nén, 66 ký tự hex thường.
+- Khoá P-256: chữ ký DER (hex) trên SHA-256 của thông điệp; dạng `r ‖ s` thô bị từ chối. Đây là chữ ký gửi cho API này; bộ `ECDSA_P256` (`0x0302`) trong [signature-codes.md](signature-codes.md) thì ngược lại, dùng `r ‖ s`. Khoá thiết bị viết dạng SEC1 nén, 66 ký tự hex thường.
 
 ### Mẫu OrgDID — `POST /identity/org/create` (single-owner)
 

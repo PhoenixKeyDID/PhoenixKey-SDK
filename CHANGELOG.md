@@ -13,15 +13,14 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 - `method.md` mục 3: tên khoá trong tài liệu DID mẫu theo đúng máy chủ đang trả (`#device-key`, `#controller-key`), và `assertionMethod` trỏ `#controller-key`.
 - `AppTokenVerifier` (TypeScript và Python): `jti` hoặc `gid` có mặt mà không phải chuỗi khác rỗng (số, đối tượng, mảng, `null`, `""`) nay làm cả token ra `malformed_token`. Trước đây `jti` sai kiểu bị bỏ lặng lẽ, bên chống dùng lại theo `jti` tưởng token không có mã; `gid: ""` được giữ nguyên, bên viết `if (claims.gid)` đọc nhầm thành lượt đăng nhập. Token do máy chủ PhoenixKey phát không đổi kết quả: `jti` luôn là UUID, và máy chủ từ chối phát `gid` trống.
-
 - `INTEGRATION.md`: tạo DID người dùng theo ba bước `/identity/genesis/*`; `POST /identity/register` đã ngừng (410, mã `5211`).
-- `signature-codes.md`: nói rõ `@noble/curves` luôn nhân hệ số 8 và không từ chối `R` bậc nhỏ, nên bên kiểm phải tự thêm hai phép kiểm đó.
+- `signature-codes.md`: nói rõ `@noble/curves` luôn nhân hệ số 8 và không từ chối `R` bậc nhỏ, nên bên kiểm phải truyền `zip215: false` và tự thêm hai phép kiểm đó.
 
 ### Phát hành
 
 - Bản kế là **0.12.0**: `AppTokenVerifier` từ chối các token `jti`/`gid` sai kiểu mà 0.11.0 còn nhận.
 - GitHub Releases là kênh phát hành duy nhất. Bỏ job `npm-public` khỏi `release.yml`; không job nào còn đọc secret của kho. `python-test` chờ `build` xong mới chạy.
-- Phép kiểm "module trình duyệt không còn import" đọc cây cú pháp (`scripts/find-module-imports.cjs`) thay cho biểu thức chính quy. Bắt ``import(`x`)``, `import(biến)`; mọi chỗ dùng tên `require`, `createRequire`, `importScripts`, `Worker`, `SharedWorker`, `serviceWorker`, `addModule`, kể cả gán sang tên khác, bọc trong ngoặc hay viết thành khoá chuỗi hằng (`globalThis["require"]`); `import.meta.resolve`; và mọi lời gọi nhận `import.meta.url` từ đối số thứ hai trở đi. Không bắt tên ghép lúc chạy, `import.meta.url` cất vào biến trước, `eval` hay thẻ `<script>` chèn vào trang. Tệp không đọc hoặc không phân tích được cho mã thoát 2, khác mã 1 của tệp còn import. CI của PR cũng dựng và kiểm module này, không đợi tới lúc phát hành (#80).
+- Phép kiểm "module trình duyệt không còn import" đọc cây cú pháp (`scripts/find-module-imports.cjs`) thay cho biểu thức chính quy. Bắt ``import(`x`)``, `import(biến)`; mọi chỗ dùng tên `require`, `createRequire`, `importScripts`, `Worker`, `SharedWorker`, `serviceWorker`, `addModule`, kể cả gán sang tên khác, bọc trong ngoặc hay viết thành khoá chuỗi hằng (`globalThis["require"]`); `import.meta.resolve`; và mọi lời gọi có `import.meta.url` ở bất kỳ đâu trong đối số thứ hai trở đi, kể cả bọc trong chuỗi mẫu hay lời gọi khác. Không bắt tên ghép lúc chạy, `import.meta.url` cất vào biến trước, `eval` hay thẻ `<script>` chèn vào trang. Tệp không đọc hoặc không phân tích được cho mã thoát 2, khác mã 1 của tệp còn import. CI của PR cũng dựng và kiểm module này, không đợi tới lúc phát hành (#80).
 - `package.json` mang `"private": true`: `npm publish` gõ tay bị npm từ chối. Cài từ tarball của GitHub Releases không đổi.
 - Bài kiểm workflow nhận thêm các đường đăng gói gián tiếp (`npm run release`, `semantic-release`, `lerna publish`, `changesets/action`, lệnh ngắt dòng bằng `\`), `toJSON(secrets)` và quyền `id-token`.
 - Bỏ `.npmrc` của kho (trỏ GitHub Packages): không phụ thuộc nào nằm trong scope đó.

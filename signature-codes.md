@@ -61,11 +61,14 @@ signature that was crafted on purpose. Here a verifier:
 - checks the equation without the cofactor, `[S]B = R + [k]A`. Some libraries multiply both
   sides by 8, so check which one yours does. `@noble/curves` always does, whatever options
   you pass; it never rejects a small-order `R`, and it rejects a small-order `A` only with
-  `zip215: false`. A verifier built on it must add the missing checks itself: `R` is not of
-  small order, and the equation holds without the cofactor.
+  `zip215: false`. The default, `zip215: true`, also accepts encodings of `A` and `R` that
+  are not canonical. A verifier built on it must pass `zip215: false` and add the two checks
+  that are still missing: `R` is not of small order, and the equation holds without the
+  cofactor.
 
-`ECDSA_P256` is ECDSA over P-256 with SHA-256 (ES256). Three details matter for
-interoperability:
+`ECDSA_P256` is ECDSA over P-256 with SHA-256 (ES256). The request signatures of the
+PhoenixKey REST API are a separate format: there P-256 signatures are DER, see
+[INTEGRATION.md](INTEGRATION.md). Three details matter for interoperability:
 
 - **Low-S only.** A signature with `s > n/2` is rejected; the verifier does not normalize
   it. Secure Enclave and Android Keystore return DER with any `s`, so the signer must

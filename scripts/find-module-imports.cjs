@@ -12,8 +12,11 @@
 //     as an identifier (`const W=Worker`, `new (Worker)("/w.js")`) or as a
 //     constant key (`globalThis["require"]`, `const {"Worker":W}=globalThis`);
 //   - `import.meta.resolve`, also as `import.meta["resolve"]`;
-//   - any call or `new` with `import.meta.url` after the first argument
-//     (`new URL("./x", import.meta.url)`), whatever the callee is called.
+//   - any call or `new` with `import.meta.url` anywhere after the first argument
+//     (`new URL("./x", import.meta.url)`, `new URL("./x", String(import.meta.url))`),
+//     or inside a spread argument, whatever the callee is called.
+// A property or method that merely shares one of those names is reported too: a
+// false alarm stops a release, a missed loader breaks it for everyone.
 // It does not see a loader reached through a computed name (`m["req"+"uire"]`),
 // `import.meta` or its `url` kept in a variable first, `eval`, or a `<script>`
 // element added to the page: it catches what a bundler leaves behind, not hidden code.
@@ -54,14 +57,25 @@ function constantKey(node) {
   return undefined;
 }
 
+/** `import.meta`, also as the last item of a comma: `(0, import.meta)`. */
+function isMeta(node) {
+  const inner = unwrap(node);
+  if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.CommaToken) return isMeta(inner.right);
+  return ts.isMetaProperty(inner) && inner.keywordToken === ts.SyntaxKind.ImportKeyword;
+}
+
 function isImportMeta(node, property) {
   const access = unwrap(node);
   let name;
   if (ts.isPropertyAccessExpression(access)) name = access.name.text;
   else if (ts.isElementAccessExpression(access)) name = constantKey(access);
   if (name !== property) return false;
-  const object = unwrap(access.expression);
-  return ts.isMetaProperty(object) && object.keywordToken === ts.SyntaxKind.ImportKeyword;
+  return isMeta(access.expression);
+}
+
+/** `import.meta.url` anywhere inside an expression. */
+function mentionsModuleUrl(node) {
+  return isImportMeta(node, "url") || Boolean(ts.forEachChild(node, mentionsModuleUrl));
 }
 
 function findModuleImports(source) {
@@ -92,7 +106,7 @@ function findModuleImports(source) {
       report(node.parent);
     } else if (
       (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
-      (node.arguments || []).slice(1).some((a) => isImportMeta(a, "url"))
+      (node.arguments || []).some((a, i) => (i > 0 || ts.isSpreadElement(a)) && mentionsModuleUrl(a))
     ) {
       report(node);
     } else if (
