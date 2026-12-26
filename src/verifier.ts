@@ -12,6 +12,7 @@
 import { p256 } from "@noble/curves/p256";
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha256";
+import { sha512 } from "@noble/hashes/sha512";
 import { SignIntent, PhoenixKeyError, IdentityPubkey, KeyRole, keyRoleFromClaim } from "./types";
 import { encodeRpAuthV1, encodeLegacyConcat } from "./envelope";
 
@@ -718,7 +719,7 @@ export class AppTokenVerifier {
 
     let signatureValid: boolean;
     try {
-      signatureValid = ed25519.verify(signature, signingInput, pubkey);
+      signatureValid = verifyEd25519Strict(signature, signingInput, pubkey);
     } catch {
       signatureValid = false;
     }
@@ -892,6 +893,34 @@ export class AppTokenVerifier {
     this.cachedJwks = { jwks, expiresAt: Date.now() + this.jwksCacheTtl };
     return jwks;
   }
+}
+
+/**
+ * Strict Ed25519 for `app_token`: the same acceptance rule as the Python client.
+ *
+ * - `zip215: false`: `A` and `R` must be canonical encodings, and `A` must not be
+ *   of small order. (The library default, `zip215: true`, accepts both.)
+ * - The equation is checked without the cofactor, `[S]B = R + [k]A`. The library
+ *   multiplies both sides by 8 whatever options it gets; OpenSSL does not.
+ *
+ * Every signature made by a standard signer passes; only crafted ones differ.
+ * May throw on malformed input; the caller treats that as "does not verify".
+ */
+function verifyEd25519Strict(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+  if (!ed25519.verify(signature, message, publicKey, { zip215: false })) return false;
+  const rBytes = signature.slice(0, 32);
+  const s = littleEndianToBigInt(signature.slice(32));
+  const digest = sha512.create().update(rBytes).update(publicKey).update(message).digest();
+  const k = littleEndianToBigInt(digest) % ed25519.CURVE.n;
+  const Point = ed25519.ExtendedPoint;
+  const kA = Point.fromHex(publicKey).multiplyUnsafe(k);
+  return Point.BASE.multiplyUnsafe(s).subtract(kA).equals(Point.fromHex(rBytes));
+}
+
+function littleEndianToBigInt(bytes: Uint8Array): bigint {
+  let n = 0n;
+  for (let i = bytes.length - 1; i >= 0; i--) n = (n << 8n) | BigInt(bytes[i]);
+  return n;
 }
 
 function isPinned(key: Jwk, pinned: ReadonlySet<string>): boolean {

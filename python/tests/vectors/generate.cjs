@@ -64,7 +64,8 @@ sha256mod.sha256 = Object.assign(function (msg, ...rest) {
 }, sha256Orig);
 
 const { p256 } = require("@noble/curves/p256");
-const { ed25519 } = require("@noble/curves/ed25519");
+const { ed25519, ED25519_TORSION_SUBGROUP } = require("@noble/curves/ed25519");
+const { sha512 } = require("@noble/hashes/sha512");
 const V = require(path.join(BUILD, "verifier.js"));
 const E = require(path.join(BUILD, "envelope.js"));
 
@@ -844,6 +845,55 @@ async function buildTokenCases() {
   await add("pinned_entry_trailing_newline_throws", { pins: [tpK1.slice(0, 42) + "\n"] });
   await add("pinned_entry_not_a_string_throws", { pins: [123] });
   await add("pinned_one_good_one_bad_entry_throws", { pins: [tpK1, "abc"] });
+
+  // ── strict Ed25519 ──
+  // Every signature below satisfies the equation the library checks by default
+  // (`zip215: true`, both sides times 8), so only the strict rule refuses it.
+  const Point = ed25519.ExtendedPoint;
+  const L = ed25519.CURVE.n;
+  const le = (b) => BigInt("0x" + Buffer.from(b).reverse().toString("hex"));
+  const le32 = (n) => new Uint8Array(Buffer.from(n.toString(16).padStart(64, "0"), "hex").reverse());
+  const challenge = (R, A, msg) => le(sha512(Buffer.concat([R, A, utf8(msg)]))) % L;
+  const r = le(sha256Orig(utf8("phoenixkey-sdk-python-vectors/ed25519-nonce"))) % L;
+  const rB = Point.BASE.multiply(r);
+  const segments = (nonce) => `${b64url(utf8(JSON.stringify(baseHeader())))}.${b64url(utf8(JSON.stringify({ ...basePayload(), nonce })))}`;
+  const jwkOf = (A) => ({ ...srvK1.jwk("k1"), x: b64url(A) });
+  const crafted = async (name, A, input, R, s) => {
+    const sig = Buffer.concat([R, le32(s)]);
+    if (!ed25519.verify(sig, utf8(input), A)) throw new Error(`${name}: the library default must accept it`);
+    await add(name, { token: `${input}.${b64url(sig)}`, jwks: jwksOk([jwkOf(A)]) });
+  };
+
+  // Keys of small order: anyone can sign for them. The nonce is chosen so that
+  // [k]A is the identity, which makes the equation hold without the cofactor too.
+  const smallOrderKey = async (name, A, point) => {
+    for (let i = 0; ; i++) {
+      const input = segments(`n-small-${i}`);
+      const R = rB.toRawBytes();
+      if (point.multiplyUnsafe(challenge(R, A, input)).equals(Point.ZERO)) return crafted(name, A, input, R, r);
+    }
+  };
+  for (const [i, h] of ED25519_TORSION_SUBGROUP.entries()) {
+    const A = new Uint8Array(Buffer.from(h, "hex"));
+    await smallOrderKey(`ed25519_small_order_key_${i}`, A, Point.fromHex(A));
+  }
+  const P = ed25519.CURVE.Fp.ORDER;
+  await smallOrderKey("ed25519_non_canonical_key_y_plus_p", le32(P + 1n), Point.ZERO);
+  await smallOrderKey("ed25519_non_canonical_key_sign_of_zero", le32((1n << 255n) + 1n), Point.ZERO);
+
+  // An honest key (its private scalar is `a`) with a crafted R.
+  const a = ed25519.utils.getExtendedPublicKey(srvK1.priv).scalar;
+  const craftedR = async (name, R, rScalar, hashedR = R) => {
+    const input = segments("n-crafted-r");
+    await crafted(name, srvK1.pub, input, R, (rScalar + challenge(hashedR, srvK1.pub, input) * a) % L);
+  };
+  // R is the identity written as y = p + 1. The library re-encodes R before hashing it,
+  // so the signature is made over the canonical form.
+  await craftedR("ed25519_non_canonical_r", le32(P + 1n), 0n, le32(1n));
+  // R carries a component of order 8: it cancels only after multiplying by the cofactor.
+  await craftedR("ed25519_r_with_torsion_needs_cofactor", rB.add(Point.fromHex(ED25519_TORSION_SUBGROUP[1])).toRawBytes(), r);
+  // The same construction with nothing wrong in it is a valid signature.
+  await craftedR("ed25519_plain_r_ok", rB.toRawBytes(), r);
   return cases;
 }
 
