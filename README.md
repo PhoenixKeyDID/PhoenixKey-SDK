@@ -403,6 +403,9 @@ injective, so one signature can verify at two relying parties. If some signers h
 yet, opt in explicitly with `new PhoenixKeyVerifier({ acceptLegacyEnvelope: true })` and log
 `r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`).
 
+A protocol that puts a signature purpose or a key algorithm in its signed bytes uses the fixed
+numbers in [`signature-codes.md`](./signature-codes.md).
+
 ### Revoked keys are rejected (v0.4.0+)
 
 `GET /identity/{did}/pubkey` answers **200 for a revoked owner key too** — that is

@@ -126,22 +126,22 @@ the following context:
   "securityLevel": "Biometric_Hardware",
   "verificationMethod": [
     {
-      "id": "did:phoenix:GENESIS:HASH#hw-key-1",
+      "id": "did:phoenix:GENESIS:HASH#device-key",
       "type": "EcdsaSecp256r1VerificationKey2019",
       "controller": "did:phoenix:GENESIS:HASH",
       "publicKeyMultibase": "z..."
     },
     {
-      "id": "did:phoenix:GENESIS:HASH#taad-key-1",
+      "id": "did:phoenix:GENESIS:HASH#controller-key",
       "type": "Ed25519VerificationKey2020",
       "controller": "did:phoenix:GENESIS:HASH",
       "publicKeyMultibase": "z..."
     }
   ],
-  "authentication":        ["did:phoenix:GENESIS:HASH#hw-key-1"],
-  "assertionMethod":       ["did:phoenix:GENESIS:HASH#hw-key-1"],
-  "capabilityInvocation":  ["did:phoenix:GENESIS:HASH#taad-key-1"],
-  "capabilityDelegation":  ["did:phoenix:GENESIS:HASH#taad-key-1"],
+  "authentication":        ["did:phoenix:GENESIS:HASH#device-key"],
+  "assertionMethod":       ["did:phoenix:GENESIS:HASH#controller-key"],
+  "capabilityInvocation":  ["did:phoenix:GENESIS:HASH#controller-key"],
+  "capabilityDelegation":  ["did:phoenix:GENESIS:HASH#controller-key"],
   "service": [
     {
       "id": "did:phoenix:GENESIS:HASH#taad",
@@ -155,6 +155,11 @@ the following context:
   ]
 }
 ```
+
+`#device-key` signs in; `#controller-key` signs credentials and controls the DID. A document
+without a controller key has an empty `assertionMethod`, and `#device-key` takes the two
+capability relationships. The numeric codes for signature purposes and key algorithms are in
+[`signature-codes.md`](./signature-codes.md).
 
 Non-human DIDs (OrgDID, DeviceDID, etc.) use the same structure with the owner's DID as `controller` and method-appropriate verification methods. Full examples: https://phoenixkey.me/did-method/v1/examples
 

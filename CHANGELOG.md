@@ -4,8 +4,13 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ## Chưa phát hành
 
+### Thêm
+
+- `signature-codes.md`: sổ số `u16` cho mục đích ký (`0x0001` `AUTHENTICATE` … `0x0005` `KEY_AGREEMENT`) và bộ thuật toán khoá (`0x0301` `ED25519`, `0x0302` `ECDSA_P256`; `0x0303` `ED25519_MLDSA44` chỉ giữ chỗ). Số đã phát hành không đổi nghĩa, không dùng lại (#77).
+
 ### Sửa
 
+- `method.md` mục 3: tên khoá trong tài liệu DID mẫu theo đúng máy chủ đang trả (`#device-key`, `#controller-key`), và `assertionMethod` trỏ `#controller-key`.
 - `AppTokenVerifier` (TypeScript và Python): `jti` hoặc `gid` có mặt mà không phải chuỗi khác rỗng (số, đối tượng, mảng, `null`, `""`) nay làm cả token ra `malformed_token`. Trước đây `jti` sai kiểu bị bỏ lặng lẽ, bên chống dùng lại theo `jti` tưởng token không có mã; `gid: ""` được giữ nguyên, bên viết `if (claims.gid)` đọc nhầm thành lượt đăng nhập. Token do máy chủ PhoenixKey phát không đổi kết quả: `jti` luôn là UUID, và máy chủ từ chối phát `gid` trống.
 
 ### Phát hành
