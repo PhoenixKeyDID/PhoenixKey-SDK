@@ -123,7 +123,7 @@ def sign_in(app_token: str) -> dict:
 
     if claims.jti is None:
         raise PermissionError("token without jti")
-    now = time.time()
+    now = int(time.time())  # whole seconds, as verify() compares exp
     for old in [j for j, exp in list(seen.items()) if exp <= now]:
         seen.pop(old, None)
     if claims.jti in seen:
@@ -150,7 +150,8 @@ def sign_in(app_token: str) -> dict:
   `exp` (at most 15 minutes). Remember each `jti` until `exp` and refuse a second use. The
   `dict` above is only for one process handling one request at a time. With threads, several
   workers or several servers, "look up and store" has to be one atomic step in a shared
-  store, for example Redis `SET jti:<jti> 1 NX EXAT <exp>`: refuse when it stores nothing.
+  store, for example Redis `SET jti:<jti> 1 NX EXAT <exp + 60>`: refuse when it stores nothing. The
+  extra 60 seconds cover a Redis clock that runs ahead of your server's.
 * `key_role` is normalised fail-safe: missing or unknown becomes `"viewer"`.
 * **Pin the signing key.** TLS ends at the CDN edge: a bad or coerced CDN can serve a JWKS
   with an extra `kid`, and its holder then mints `app_token`s for any DID. Pass

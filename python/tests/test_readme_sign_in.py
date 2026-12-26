@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,8 +34,9 @@ def sample(vectors):
     )
     ns["time"] = SimpleNamespace(time=lambda: clock.now)
     ns["MY_SERVICE_DID"] = good["expected_aud"]
+    printed_issuer = ns["ISSUER"]
     ns["ISSUER"] = good["expected"]["claims"]["iss"]
-    return SimpleNamespace(ns=ns, cases=cases, good=good, clock=clock)
+    return SimpleNamespace(ns=ns, cases=cases, good=good, clock=clock, printed_issuer=printed_issuer)
 
 
 def test_a_sign_in_token_works_once(sample):
@@ -68,3 +70,28 @@ def test_a_token_from_another_issuer_is_refused(sample):
     sample.ns["ISSUER"] = "https://other.example"
     with pytest.raises(PermissionError, match="another issuer"):
         sample.ns["sign_in"](sample.good["token"])
+
+
+def test_a_fractional_exp_does_not_reopen_the_token(sample):
+    # verify compares whole seconds, so the entry must live as long as verify accepts.
+    real, good = sample.ns["tokens"], sample.good
+    claims = dataclasses.replace(real.verify(good["token"], good["expected_aud"]), exp=good["now"] + 0.5)
+    sample.ns["tokens"] = SimpleNamespace(verify=lambda token, expected_aud: claims)
+    sample.ns["sign_in"](good["token"])
+    sample.clock.now = good["now"] + 0.7
+    with pytest.raises(PermissionError, match="already used"):
+        sample.ns["sign_in"](good["token"])
+
+
+@pytest.mark.parametrize("subject_type", ["org", "service", None])
+def test_only_a_person_signs_in(sample, subject_type):
+    real, good = sample.ns["tokens"], sample.good
+    claims = dataclasses.replace(real.verify(good["token"], good["expected_aud"]), subject_type=subject_type)
+    sample.ns["tokens"] = SimpleNamespace(verify=lambda token, expected_aud: claims)
+    with pytest.raises(PermissionError, match="not a person"):
+        sample.ns["sign_in"](good["token"])
+
+
+def test_the_printed_issuer_is_the_one_in_the_main_readme(sample):
+    main = README.parent.parent / "README.md"
+    assert f"| `iss` | `{sample.printed_issuer}` |" in main.read_text(encoding="utf-8")

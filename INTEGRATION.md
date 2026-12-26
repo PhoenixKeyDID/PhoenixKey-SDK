@@ -445,8 +445,9 @@ if (!claims.jti || !(await rememberOnce(claims.jti, claims.exp))) {
 ```
 
 `rememberOnce(jti, exp)` là hàm của bạn: ghi `jti` nếu chưa có và trả `true`, đã có
-thì trả `false`, trong **một** bước nguyên tử (Redis `SET … NX EXAT <exp>`, hoặc cột
-`UNIQUE` trong cơ sở dữ liệu). Bỏ (a) thì một ứng dụng khác mà người dùng từng liên
+thì trả `false`, trong **một** bước nguyên tử (Redis `SET … NX EXAT <exp + 60>`, dư 60
+giây phòng đồng hồ Redis chạy nhanh hơn máy chủ của bạn, hoặc cột `UNIQUE` trong cơ
+sở dữ liệu). Bỏ (a) thì một ứng dụng khác mà người dùng từng liên
 kết có thể đăng nhập thay họ khi họ không duyệt gì trên điện thoại. Bỏ (b) thì ai
 nhặt được thẻ còn dùng lại được tới 15 phút. Mẫu `signIn` đủ mọi phép kiểm (thêm
 `iss`, `subject_type`, quyền theo `key_role`) ở
