@@ -97,20 +97,44 @@ the DID only. A login signed by an older, still-active device key is reported as
 ## Verify an `app_token`
 
 ```python
-from phoenixkey_sdk import AppTokenVerifier, PhoenixKeyError, key_role_at_least
+import time
+
+from phoenixkey_sdk import AppTokenVerifier, key_role_at_least
+
+MY_SERVICE_DID = "did:phoenix:svc:your-service"
+ISSUER = "https://api.phoenixkey.me"
 
 # Pin the server's signing key(s): thumbprints computed from a JWKS you checked out of band.
 # (The value below is the RFC 8037 sample key's thumbprint -- replace it with your own.)
 tokens = AppTokenVerifier(pinned_jwk_thumbprints=["kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"])
-try:
-    claims = tokens.verify(app_token, expected_aud="did:phoenix:svc:your-service")
-except PhoenixKeyError as e:
-    ...  # e.code: malformed_token | unsupported_alg | jwks_fetch_failed |
-         #         jwks_key_not_found | jwks_key_not_pinned | signature_invalid |
-         #         token_expired | aud_mismatch
+seen: dict[str, float] = {}  # jti -> exp; one process only, see "One token, one sign-in" below
 
-if not key_role_at_least(claims.key_role, "manager"):
-    raise PermissionError("this session cannot perform signing actions")
+
+def sign_in(app_token: str) -> dict:
+    # Signature, exp, and aud == MY_SERVICE_DID. Raises PhoenixKeyError, whose .code is one of
+    # malformed_token | unsupported_alg | jwks_fetch_failed | jwks_key_not_found |
+    # jwks_key_not_pinned | signature_invalid | token_expired | aud_mismatch
+    claims = tokens.verify(app_token, expected_aud=MY_SERVICE_DID)
+
+    if claims.iss != ISSUER:
+        raise PermissionError("token from another issuer")
+    if claims.gid is not None:
+        raise PermissionError("cross-app token, not a sign-in")
+
+    if claims.jti is None:
+        raise PermissionError("token without jti")
+    now = int(time.time())  # whole seconds, as verify() compares exp
+    for old in [j for j, exp in list(seen.items()) if exp <= now]:
+        seen.pop(old, None)
+    if claims.jti in seen:
+        raise PermissionError("token already used")
+    seen[claims.jti] = claims.exp
+
+    if claims.subject_type != "person":
+        raise PermissionError(f"not a person: {claims.subject_type}")
+
+    # claims.sub is the person's DID: use it as your user id
+    return {"user_id": claims.sub, "can_sign": key_role_at_least(claims.key_role, "manager")}
 ```
 
 * The Ed25519 signature is checked against the JWKS key whose `kid` equals the token's
@@ -118,6 +142,16 @@ if not key_role_at_least(claims.key_role, "manager"):
 * Claims are returned only after the signature, expiry and audience have all passed.
 * `expected_aud` is required and must be your own ServiceDID. Use
   `verify_without_audience` only if you bind the token to yourself another way.
+* **A token with `gid` is not a sign-in.** It is a delegated cross-app token: another app
+  exchanged a grant for it and nobody approved anything on their phone at that moment.
+  `verify` accepts it, so your sign-in must reject it. How such a grant ends is in the
+  [TypeScript README](../README.md#3-verify-the-app_token-your-server).
+* **One token, one sign-in.** `verify` keeps no state, so it accepts the same token until
+  `exp` (at most 15 minutes). Remember each `jti` until `exp` and refuse a second use. The
+  `dict` above is only for one process handling one request at a time. With threads, several
+  workers or several servers, "look up and store" has to be one atomic step in a shared
+  store, for example Redis `SET jti:<jti> 1 NX EXAT <exp + 60>`: refuse when it stores nothing. The
+  extra 60 seconds cover a Redis clock that runs ahead of your server's.
 * `key_role` is normalised fail-safe: missing or unknown becomes `"viewer"`.
 * **Pin the signing key.** TLS ends at the CDN edge: a bad or coerced CDN can serve a JWKS
   with an extra `kid`, and its holder then mints `app_token`s for any DID. Pass
