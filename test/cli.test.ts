@@ -3,7 +3,7 @@
  * signature the way the real one does, so a wrong message fails here.
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -11,7 +11,12 @@ import { ed25519 } from "@noble/curves/ed25519";
 
 import { printable } from "../src/cli/enroll";
 import { EXIT, renderQr, run, type Terminal } from "../src/cli/run";
-import { buildDeviceProofMessage, deviceEnrollmentCheckCode, parseDeviceEnrollmentLink } from "../src/enrollment";
+import {
+  buildDeviceProofMessage,
+  DeviceEnrollmentModule,
+  deviceEnrollmentCheckCode,
+  parseDeviceEnrollmentLink,
+} from "../src/enrollment";
 import { canonicalMessage } from "../src/internal/canonicalMessage";
 
 const OWNER = `did:phoenix:aaaaaaahomxng:${"11".repeat(32)}`;
@@ -94,6 +99,8 @@ class Server {
       return this.intercept(route) ?? this.ok({ device_did: DEVICE, owner_did: this.offer!.owner });
     }
     if (route === "POST /device/enrollment-offers/{id}/reject") {
+      const cut = this.intercept(route);
+      if (cut) return cut;
       if (!ed25519.verify(header, canonicalMessage("PHOENIXKEY_DEVICE_OFFER_REJECT_V1:", [OFFER]), this.offer!.pub)) {
         return Server.error(400, 5320);
       }
@@ -114,7 +121,14 @@ class Server {
     if (route === "GET /device/{did}/verify") {
       const owner = decodeURIComponent(path.split("owner_did=")[1]);
       return this.device?.owner === owner
-        ? this.ok({ match: true, status: this.device.status, owner_did: owner, revoked_at: null })
+        ? this.ok({
+            match: true,
+            status: this.device.status,
+            key_type: "ed25519",
+            device_pubkey: this.device.pub,
+            owner_did: owner,
+            revoked_at: null,
+          })
         : this.ok({ match: false });
     }
     throw new Error(`unexpected call ${route}`);
@@ -212,6 +226,79 @@ describe("device enroll", () => {
     expect(server.calls.filter((c) => c.endsWith("/confirm"))).toHaveLength(1);
   });
 
+  it("asks once: a refusal the server did not hear is sent again, not asked again", async () => {
+    server.onPoll = claimedBy(STRANGER);
+    let cuts = 0;
+    server.intercept = (route) => (route.endsWith("/reject") && ++cuts === 1 ? Server.error(503, 9999) : null);
+    const answers = [false, true];
+    const ask = jest.fn(async () => answers.shift()!);
+    expect(await cli(["device", "enroll"], ask)).toBe(EXIT.notEnrolled);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(out)).toEqual({ status: "refused", claimed_by: STRANGER });
+    expect(server.offer!.status).toBe("rejected");
+  });
+
+  it("reports whom it refused when only the reply to the refusal was lost", async () => {
+    server.onPoll = claimedBy(STRANGER);
+    server.intercept = (route) => {
+      if (!route.endsWith("/reject")) return null;
+      server.offer!.status = "rejected";
+      return Server.error(502, 9999);
+    };
+    expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.notEnrolled);
+    expect(JSON.parse(out)).toEqual({ status: "refused", claimed_by: STRANGER });
+  });
+
+  it("does not call an unanswered confirmation expired", async () => {
+    const real = Date.now.bind(Date);
+    let ahead = 0;
+    jest.spyOn(Date, "now").mockImplementation(() => real() + ahead);
+    server.onPoll = (poll, offer) => void (poll >= 2 && Object.assign(offer, { status: "claimed", owner: OWNER }));
+    server.intercept = (route) => (route.endsWith("/confirm") ? Server.error(503, 9999) : null);
+    const term = { ...terminal(), sleep: async (ms: number) => void (ahead += ms) };
+    const args = ["device", "enroll", "--owner", OWNER, "--key-file", keyFile, "--api", "https://api.example.test", "--json"];
+    expect(await run(args, term)).toBe(EXIT.failed);
+    expect(out).toBe("");
+    expect(err).toContain("Run the command again to see whether it went through");
+  });
+
+  it("takes only a DID as the owner, and shows nothing else the server puts there", async () => {
+    server.onPoll = claimedBy("\u001b[2Jdid:phoenix:x");
+    const ask = jest.fn(async () => true);
+    expect(await cli(["device", "enroll"], ask)).toBe(EXIT.failed);
+    expect(ask).not.toHaveBeenCalled();
+    expect(err).not.toContain("\u001b");
+  });
+
+  it("does not report a DeviceDID the server did not give", async () => {
+    server.onPoll = claimedBy(OWNER);
+    server.intercept = (route) =>
+      route.endsWith("/confirm")
+        ? new Response(JSON.stringify({ code: 1000, message: "ok", result: { owner_did: OWNER } }), { status: 200 })
+        : null;
+    expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.failed);
+    expect(out).toBe("");
+  });
+
+  it("does not offer the key when the lookup answer has no DeviceDID in it", async () => {
+    server.onPoll = (_poll, offer) => void (offer.status = "expired");
+    await cli(["device", "enroll", "--owner", OWNER]);
+    server.calls = [];
+    server.intercept = (route) =>
+      route === "POST /device/lookup"
+        ? new Response(JSON.stringify({ code: 1000, message: "ok", result: {} }), { status: 200 })
+        : null;
+    expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.failed);
+    expect(server.calls).toEqual(["POST /device/lookup"]);
+  });
+
+  it("sends nothing for a device class that no link can carry", async () => {
+    const signer = { keyType: "ed25519" as const, publicKeyHex: "44".repeat(32), sign: () => "" };
+    const api = new DeviceEnrollmentModule("https://api.example.test");
+    await expect(api.createOffer(signer, "Bad Class")).rejects.toThrow("device class");
+    expect(server.calls).toEqual([]);
+  });
+
   it("does not accept an approval it never confirmed", async () => {
     server.onPoll = (_poll, offer) => void Object.assign(offer, { status: "approved", owner: OWNER });
     expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.failed);
@@ -282,10 +369,29 @@ describe("device status", () => {
   it("fails when asked about another owner", async () => {
     await enroll();
     expect(await cli(["device", "status", "--owner", STRANGER])).toBe(EXIT.notEnrolled);
+    expect(JSON.parse(out).status).toBe("other_owner");
+  });
+
+  it("is not active when the file names a device that has another key", async () => {
+    await enroll();
+    server.device!.pub = "55".repeat(32);
+    expect(await cli(["device", "status"])).toBe(EXIT.failed);
+    expect(out).toBe("");
+    expect(err).toContain("this machine is not that device");
   });
 });
 
 describe("key file", () => {
+  it("is written even when an interrupted run left its temporary file behind", async () => {
+    mkdirSync(join(dir, "state"), { mode: 0o700 });
+    writeFileSync(`${keyFile}.${process.pid}.tmp`, "half", { mode: 0o600 });
+    server.onPoll = claimedBy(OWNER);
+    expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.ok);
+    expect(JSON.parse(readFileSync(keyFile, "utf8")).device_did).toBe(DEVICE);
+    expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(dir, "state")).sort()).toEqual(["device.json", `device.json.${process.pid}.tmp`]);
+  });
+
   it("refuses one that other users can read", async () => {
     server.onPoll = claimedBy(OWNER);
     await cli(["device", "enroll", "--owner", OWNER]);

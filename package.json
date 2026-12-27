@@ -22,6 +22,9 @@
     "phoenixkey": "./dist/cli.js"
   },
   "files": ["dist"],
+  "engines": {
+    "node": ">=18.3"
+  },
   "scripts": {
     "build": "tsup src/index.ts src/verifier.ts src/cli.ts --format cjs,esm --dts --clean",
     "dev": "tsup src/index.ts src/verifier.ts src/cli.ts --format cjs,esm --dts --watch",

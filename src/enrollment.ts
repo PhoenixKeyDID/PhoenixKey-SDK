@@ -259,6 +259,8 @@ export class DeviceEnrollmentModule {
 
   /** Posts a new offer. It lives for ten minutes. */
   async createOffer(signer: DeviceSigner, deviceClass: string): Promise<DeviceEnrollmentOffer> {
+    // Checked before sending: found out afterwards, it would leave an offer nobody can show.
+    if (!DEVICE_CLASS.test(deviceClass)) throw new Error("Device enrollment: invalid device class");
     const nonce = randomNonce();
     const expiresAt = nowSeconds() + DEVICE_PROOF_TTL_SECONDS;
     const signature = await signer.sign(

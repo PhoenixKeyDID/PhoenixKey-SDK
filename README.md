@@ -679,6 +679,8 @@ npx --package https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases/download/
 3. You open the link in the Aladin app, compare the check code, and accept with your fingerprint or face.
 4. The machine confirms you are the owner it was told to expect and becomes a DeviceDID you own.
 
+To check the package before running it, download it with `SHA256SUMS` from the same release and run `sha256sum -c SHA256SUMS`.
+
 Your phone key is never copied to the machine, and you can revoke the machine without touching your other devices.
 
 | Option | Meaning |
@@ -692,6 +694,8 @@ Your phone key is never copied to the machine, and you can revoke the machine wi
 
 - Needs Node 18.3 or newer and an app version that can claim devices. Both the machine and the phone need the network; there is no offline mode.
 - A DeviceDID says *which machine this is and who owns it*. It does not by itself allow the machine to spend or to sign for you.
+- Enroll when the machine starts, not while building an image: every container from that image would hold the same key.
+- The link is printed, so it ends up in the log of a CI job. A reader of the log can claim first; with `--owner` the machine refuses them, and you run the command again.
 - For a key inside a TPM or HSM, use `client.enrollment` with your own `DeviceSigner`.
 
 ## Errors

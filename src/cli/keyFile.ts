@@ -3,11 +3,11 @@
  * never printed. One file per device.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
 import { dirname } from "path";
 
 import { ed25519 } from "@noble/curves/ed25519";
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils";
 
 import type { DeviceSigner } from "../enrollment";
 
@@ -63,10 +63,15 @@ export function createDeviceRecord(path: string): DeviceRecord {
 
 /** Rewrites the file in one step, so an interrupted write cannot lose the key. */
 export function saveDeviceRecord(path: string, record: DeviceRecord): void {
-  const next = `${path}.${process.pid}.tmp`;
-  writeFileSync(next, serialize(record), { mode: 0o600, flag: "wx" });
-  chmodSync(next, 0o600);
-  renameSync(next, path);
+  // Not the process id: a container starts with the same one every time, so a leftover would block every later run.
+  const next = `${path}.${bytesToHex(randomBytes(8))}.tmp`;
+  try {
+    writeFileSync(next, serialize(record), { mode: 0o600, flag: "wx" });
+    renameSync(next, path);
+  } catch (err) {
+    rmSync(next, { force: true });
+    throw err;
+  }
 }
 
 export function signerFromRecord(record: DeviceRecord): DeviceSigner {

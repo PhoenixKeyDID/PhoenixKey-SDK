@@ -9,7 +9,7 @@ import qrcode from "qrcode-generator";
 
 import { DeviceEnrollmentModule, type DeviceEnrollmentOffer } from "../enrollment";
 import { PhoenixKeyError } from "../types";
-import { enrollDevice, type EnrollIo } from "./enroll";
+import { enrollDevice, isPhoenixDid, printable, type EnrollIo } from "./enroll";
 import {
   createDeviceRecord,
   KeyFileError,
@@ -116,7 +116,7 @@ export async function run(argv: string[], term: Terminal): Promise<number> {
   const keyFile = values["key-file"] as string;
   const owner = values.owner;
   if (!/^[a-z0-9_]{1,40}$/.test(deviceClass)) return usageError("--class takes 1-40 of a-z, 0-9, _");
-  if (owner !== undefined && !/^did:phoenix:[a-z0-9]+:[0-9a-f]{64}$/.test(owner)) {
+  if (owner !== undefined && !isPhoenixDid(owner)) {
     return usageError("--owner takes a full did:phoenix:... identifier");
   }
   if (!isSafeApi(values.api as string)) return usageError("--api takes an https address (http only for localhost)");
@@ -148,16 +148,23 @@ export async function run(argv: string[], term: Terminal): Promise<number> {
     }
 
     if (record?.device_did && record.owner_did) {
+      if (owner && owner !== record.owner_did) {
+        report(
+          { status: "other_owner", device_did: record.device_did, owner_did: record.owner_did },
+          `${record.device_did} is owned by ${record.owner_did}, not by ${owner}`,
+        );
+        return EXIT.notEnrolled;
+      }
       const seen = await api.verify(record.device_did, record.owner_did);
+      // The DID in the file is only a note. This machine is that device only if it holds that device's key.
+      if (seen.match && seen.device_pubkey !== record.public_key_hex) {
+        throw new KeyFileError(`${record.device_did} has another key than the one in ${keyFile}: this machine is not that device`);
+      }
       const status = seen.match ? seen.status : "unknown";
       report(
         { status, device_did: record.device_did, owner_did: record.owner_did },
         `${record.device_did}\n  owner:  ${record.owner_did}\n  status: ${status}`,
       );
-      if (owner && owner !== record.owner_did) {
-        term.err(`This machine is owned by someone other than ${owner}.\n`);
-        return EXIT.notEnrolled;
-      }
       if (status === "revoked" && command === "device enroll") {
         term.err("A revoked key cannot be used again. Enroll with a new one: --key-file <new path>\n");
       }
@@ -218,7 +225,9 @@ async function findDevice(
   record: NonNullable<ReturnType<typeof loadDeviceRecord>>,
 ): Promise<string | null> {
   try {
-    return (await api.lookup(signerFromRecord(record))).device_did ?? null;
+    const found: unknown = (await api.lookup(signerFromRecord(record)))?.device_did;
+    if (!isPhoenixDid(found)) throw new Error("Server found this key but did not say which DeviceDID it is");
+    return found;
   } catch (err) {
     if (err instanceof PhoenixKeyError && err.status === 404) return null;
     throw err;
@@ -243,7 +252,7 @@ function explain(err: unknown): string {
       err.code === "device_offer_invalid" || err.code === "device_lookup_proof_invalid"
         ? "\nIf this machine's clock is wrong by more than five minutes, set it and try again."
         : "";
-    return `Server refused: ${err.message} (${err.rawCode ?? err.code})${clock}`;
+    return `Server refused: ${printable(err.message)} (${err.rawCode ?? err.code})${clock}`;
   }
   if (err instanceof KeyFileError) return err.message;
   return err instanceof Error ? err.message : String(err);
