@@ -487,7 +487,7 @@ key, so it still verifies against the newest owner key only.
 // throws "Not authenticated" without one, and the server answers 401 for any other DID.
 // The server route is deprecated: prefer `wallet.getAll(userDid)` (wallets + MAGIC + vault).
 const balance = await phoenix.wallet.getBalance(userDid);
-// → { balance_lovelace, balance_lamp, balance_carp, balance_magic, magic_accrued, magic_rate_per_slot, last_accrual_slot, current_slot }
+// → { balance_lovelace, balance_lamp, balance_ring, balance_magic, magic_accrued, magic_rate_per_slot, last_accrual_slot, current_slot }
 // Large quantities are decimal STRINGS on the wire (BigInt(balance.balance_lamp)); slots are numbers.
 ```
 
@@ -510,7 +510,7 @@ const balance = await phoenix.wallet.getBalance(userDid);
 ## Step 6 — Wakeme (vault LAMP → MAGIC → vesting)
 
 Wakeme is one name for what used to be two: *Activation* and *GetLAMP*. It runs
-under `/wakeme/*`. The old *GetMAGIC* module (buy CARP with fiat) no longer
+under `/wakeme/*`. The old *GetMAGIC* module (buy RING with fiat) no longer
 exists: the server answers `410 GETMAGIC_MODULE_RETIRED` since 2026-09-14 and the
 SDK removed `quoteMagic` / `checkoutMagic` / `getMagicOrder` in 0.8.0 (see
 `CHANGELOG.md`).

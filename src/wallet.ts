@@ -1,7 +1,7 @@
 /**
  * PhoenixKey SDK — Wallet Module
  *
- * Read the signed-in user's own wallets (ADA / LAMP / CARP), MAGIC account
+ * Read the signed-in user's own wallets (ADA / LAMP / RING), MAGIC account
  * and Wakeme vault LAMP. Every read needs the session Bearer token and only
  * works for the DID that owns the session (server `requireSelfDid`).
  */
@@ -80,8 +80,8 @@ export type Balance = {
   balance_lovelace: string;
   /** LAMP is a Cardano native token — this balance is real and valid. Oildrop, decimal string. */
   balance_lamp: string;
-  /** CARP, decimal string. */
-  balance_carp: string;
+  /** RING, ringdrop (10^9 = 1 RING), decimal string. */
+  balance_ring: string;
 
   // ─── DEPRECATED MAGIC fields (custodial model, conceptually wrong) ──────────
   // The server forces these to 0/"" (WalletDtos.BalanceResponse). MAGIC is NOT
@@ -105,11 +105,11 @@ export type WalletAddresses = {
   stake?: string | null;
 };
 
-/** Lovelace / LAMP / CARP of one wallet — decimal strings (may exceed 2^53). */
+/** Lovelace / LAMP / RING of one wallet — decimal strings (may exceed 2^53). */
 export type WalletBalances = {
   lovelace: string;
   lamp: string;
-  carp: string;
+  ring: string;
 };
 
 export type WalletEntry = {
@@ -194,7 +194,7 @@ export class WalletModule {
   }
 
   /**
-   * Get the Phoenix wallet address and its lovelace / LAMP / CARP balance.
+   * Get the Phoenix wallet address and its lovelace / LAMP / RING balance.
    *
    * Requires the session Bearer token, and `userDid` must be the DID of that
    * session: the server (`WalletController.balance` → `requireSelfDid`) answers

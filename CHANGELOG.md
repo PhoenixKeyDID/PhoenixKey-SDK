@@ -2,6 +2,12 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
+## Chưa phát hành
+
+### Đổi
+
+- `Balance.balance_carp` thành `balance_ring`, `WalletBalances.carp` thành `ring`: token này tên là RING và máy chủ chỉ phát tên đó. Phá vỡ tương thích ở mức kiểu; đơn vị không đổi (ringdrop, 10^9 = 1 RING).
+
 ## 0.13.0 — 2026-12-27
 
 ### Sửa
