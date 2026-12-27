@@ -173,6 +173,19 @@ Khi chủ là tổ chức ký theo ngưỡng, `proposal_id` đứng ở chỗ `n
 | Hỏi trạng thái (header `X-Device-Signature`) | `PHOENIXKEY_DEVICE_OFFER_POLL_V1:` | `offer_id` |
 | `POST /device/enrollment-offers/{offer_id}/confirm` | `PHOENIXKEY_DEVICE_POP_V1:` | `owner_did` của người đã nhận thiết bị, `"device"`, `device_class`, `key_type`, `device_pubkey`, `offer_id`, `nonce`, `expires_at` |
 
+Thiết bị từ chối người đã nhận: `POST /device/enrollment-offers/{offer_id}/reject`, header `X-Device-Signature` ký `PHOENIXKEY_DEVICE_OFFER_REJECT_V1:` với một trường `offer_id`.
+
+**Nội dung mã QR và mã đối chiếu.** SDK dựng và đọc bằng `buildDeviceEnrollmentLink`, `parseDeviceEnrollmentLink`, `deviceEnrollmentCheckCode`; ứng dụng viết bằng ngôn ngữ khác theo đúng mẫu này:
+
+```
+phoenixkey:device-enroll?v=1&o=<offer_id>&k=<device_pubkey>&t=<key_type>&c=<device_class>&e=<giây Unix hết hạn>
+```
+
+Mã đối chiếu: nối `PHOENIXKEY_DEVICE_OFFER_CHECK_V1:` với bốn trường `offer_id`, `device_pubkey`, `key_type`, `device_class` theo cách đóng khung ở trên, băm SHA-256, lấy 5 byte đầu, viết thành 8 ký tự (5 bit mỗi ký tự, bit cao trước) bằng bảng `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, chèn `-` ở giữa. Đối chiếu: `offer_id` = `0123456789abcdef0123456789abcdef`, khoá là `ab` lặp 32 lần, `ed25519`, `ci_runner` cho ra `ASFL-MKSP`.
+
+- Ứng dụng phải **tự tính** mã đối chiếu từ nội dung vừa quét, rồi để chủ so với mã trên màn hình của thiết bị **trước khi** ký nhận. Đọc mã từ QR hay từ máy chủ thì không chứng minh được gì. So khớp là thứ chặn kẻ dán QR của máy khác vào chỗ QR thật.
+- Thiết bị chỉ gọi `confirm` với `owner_did` mà nó chờ, hoặc `owner_did` đã được người ngồi trước thiết bị đồng ý.
+
 - `expires_at` và `pop_expires_at` là giây Unix, phải lớn hơn giờ máy chủ và không quá 600 giây sau đó.
 - Khoá Ed25519: 32 byte viết 64 ký tự hex thường, chữ ký 64 byte (128 hex) trên chính thông điệp.
 - Khoá P-256: chữ ký DER (hex) trên SHA-256 của thông điệp; dạng `r ‖ s` thô bị từ chối. Đây là chữ ký gửi cho API này; bộ `ECDSA_P256` (`0x0302`) trong [signature-codes.md](signature-codes.md) thì ngược lại, dùng `r ‖ s`. Khoá thiết bị viết dạng SEC1 nén, 66 ký tự hex thường.

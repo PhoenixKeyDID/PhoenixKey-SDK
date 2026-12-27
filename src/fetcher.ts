@@ -100,6 +100,17 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   5005: "taad_sequence_mismatch",
   5101: "cardano_tx_failed",
   5102: "cardano_resolve_failed",
+  // Ghép thiết bị không màn hình (`/device/enrollment-offers`, `/device/lookup`).
+  // 5320 gộp hai lý do: mã lời ghép không tồn tại, hoặc chữ ký thiết bị sai.
+  5320: "device_offer_invalid",
+  5321: "device_offer_expired",
+  5322: "device_revoked",
+  5331: "device_key_type_mismatch",
+  5332: "device_key_type_required",
+  5333: "device_enrollment_claim_required",
+  5334: "device_offer_already_claimed",
+  5335: "device_offer_not_claimed",
+  5347: "device_lookup_proof_invalid",
   9501: "not_yet_implemented",
   9800: "enum_invalid_value",
   9998: "system_unknown_error",

@@ -8,6 +8,9 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 - `signature-codes.md`: sổ số `u16` cho mục đích ký (`0x0001` `AUTHENTICATE` … `0x0005` `KEY_AGREEMENT`) và bộ thuật toán khoá (`0x0301` `ED25519`, `0x0302` `ECDSA_P256`; `0x0303` `ED25519_MLDSA44` chỉ giữ chỗ). Số đã phát hành không đổi nghĩa, không dùng lại (#77).
 - `INTEGRATION.md`: mẫu byte của các thông điệp phải ký khi tạo DID con, thêm hoặc xoay khoá, khôi phục và ghép thiết bị, kèm hai vectơ đối chiếu.
+- Lệnh `phoenixkey device enroll` và `phoenixkey device status`: máy ảo, container, máy chạy CI hay máy chủ tự tạo khoá Ed25519, hiện mã QR và mã đối chiếu, chờ chủ nhận bằng ứng dụng rồi thành DeviceDID. `--owner` chỉ nhận đúng một chủ và không hỏi; không có `--owner` lẫn terminal thì lệnh dừng trước khi tạo khoá. Cần Node 18.3 trở lên. Ứng dụng phải có màn hình nhận thiết bị thì chủ mới nhận được.
+- `client.enrollment` và các hàm `buildDeviceProofMessage`, `buildDeviceClaimMessage`, `buildDeviceEnrollmentLink`, `parseDeviceEnrollmentLink`, `deviceEnrollmentCheckCode` cho bên tự viết phần của thiết bị hoặc của ứng dụng.
+- Tên cho các mã lỗi ghép thiết bị `5320`–`5322`, `5331`–`5335`, `5347` ở `PhoenixKeyError.code`. Trước đây chúng ra `http_<status>`; số vẫn ở `rawCode`.
 
 ### Sửa
 
