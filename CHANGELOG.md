@@ -6,7 +6,8 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Sửa
 
-- `readHandoff`, `consumeHandoff`: truyền `expectedState` là `undefined` hoặc chuỗi rỗng nay ném `state_mismatch` khi URL có mang thẻ; trước đây phép đối chiếu bị bỏ qua. Trang nào nhận thẻ mà không tự khởi động lượt đăng nhập, và có truyền khoá này, sẽ bắt đầu nhận lỗi.
+- `readHandoff`, `consumeHandoff`: truyền `expectedState` là `undefined` hoặc chuỗi rỗng nay ném `state_mismatch` khi URL có mang thẻ; trước đây phép đối chiếu bị bỏ qua. Trang nào nhận thẻ mà không tự khởi động lượt đăng nhập, và có truyền khoá này, sẽ bắt đầu nhận lỗi. Bản phát hành chứa mục này tăng số minor.
+- `README.md`: mẫu trang callback không còn tự ném lỗi trước khi gọi `consumeHandoff`; ném trước thì thẻ nằm lại trên thanh địa chỉ.
 
 ## 0.12.0 — 2026-12-27
 

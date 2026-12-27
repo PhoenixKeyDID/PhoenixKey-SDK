@@ -237,8 +237,9 @@ export type ReadHandoffOptions = {
  *          thẳng trang, tải lại sau khi đã xoá fragment, …). `null` là "không
  *          có gì để làm", KHÔNG phải lỗi.
  * @throws  `PhoenixKeyError` khi có thứ gì đó SAI: thẻ rộng hơn mức được phép
- *          nằm trong fragment, hoặc `state` không khớp. Cả hai ca đều không
- *          được nuốt — nuốt là để cái sai chạy tiếp.
+ *          nằm trong fragment, hoặc `state` không khớp (kể cả khi
+ *          `expectedState` truyền vào là `undefined` hay rỗng). Cả hai ca đều
+ *          không được nuốt — nuốt là để cái sai chạy tiếp.
  */
 export function readHandoff(
   currentUrl: string,
@@ -278,7 +279,8 @@ export function readHandoff(
       status: 0,
       code: "state_mismatch",
       message:
-        "`state` quay về không khớp cái đã cất. Lượt bàn giao này không phải do " +
+        "`state` quay về không khớp cái đã cất, hoặc trình duyệt này chưa cất " +
+        "`state` nào. Lượt bàn giao này không phải do " +
         "trang của bạn khởi động — có thể là thẻ của người khác được đưa vào máy " +
         "người dùng. Bỏ nó đi.",
     });
