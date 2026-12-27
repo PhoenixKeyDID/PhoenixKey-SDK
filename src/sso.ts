@@ -26,7 +26,7 @@
  *
  * // ── 3. Trang /callback của bạn: nhận, và XOÁ khỏi thanh địa chỉ ──────────
  * const handoff = consumeHandoff({
- *   expectedState: sessionStorage.getItem("pk_state") ?? undefined,
+ *   expectedState: sessionStorage.getItem("pk_state") ?? undefined, // chưa cất ⇒ bị từ chối
  * });
  * if (!handoff) return;                            // không phải lượt bàn giao
  * sessionStorage.removeItem("pk_state");
@@ -220,8 +220,10 @@ export type Handoff = {
 export type ReadHandoffOptions = {
   /**
    * `state` bạn đã cất ở bước 1. Truyền vào thì hàm tự đối chiếu và NÉM khi
-   * lệch. Bỏ qua thì bạn phải tự so — và nếu không so ở đâu cả thì luồng của
-   * bạn không chặn được ca ghép phiên.
+   * lệch. Truyền `undefined` hoặc chuỗi rỗng, tức trình duyệt này chưa từng cất
+   * `state`, thì lượt có thẻ cũng bị NÉM.
+   * Không truyền khoá này thì bạn phải tự so — và nếu không so ở đâu cả thì
+   * luồng của bạn không chặn được ca ghép phiên.
    */
   expectedState?: string;
 };
@@ -235,8 +237,9 @@ export type ReadHandoffOptions = {
  *          thẳng trang, tải lại sau khi đã xoá fragment, …). `null` là "không
  *          có gì để làm", KHÔNG phải lỗi.
  * @throws  `PhoenixKeyError` khi có thứ gì đó SAI: thẻ rộng hơn mức được phép
- *          nằm trong fragment, hoặc `state` không khớp. Cả hai ca đều không
- *          được nuốt — nuốt là để cái sai chạy tiếp.
+ *          nằm trong fragment, hoặc `state` không khớp (kể cả khi
+ *          `expectedState` truyền vào là `undefined` hay rỗng). Cả hai ca đều
+ *          không được nuốt — nuốt là để cái sai chạy tiếp.
  */
 export function readHandoff(
   currentUrl: string,
@@ -271,12 +274,13 @@ export function readHandoff(
   if (!appToken) return null;
 
   const state = params.get(HANDOFF_KEY_STATE) ?? undefined;
-  if (opts.expectedState !== undefined && state !== opts.expectedState) {
+  if ("expectedState" in opts && (!opts.expectedState || state !== opts.expectedState)) {
     throw new PhoenixKeyError({
       status: 0,
       code: "state_mismatch",
       message:
-        "`state` quay về không khớp cái đã cất. Lượt bàn giao này không phải do " +
+        "`state` quay về không khớp cái đã cất, hoặc trình duyệt này chưa cất " +
+        "`state` nào. Lượt bàn giao này không phải do " +
         "trang của bạn khởi động — có thể là thẻ của người khác được đưa vào máy " +
         "người dùng. Bỏ nó đi.",
     });

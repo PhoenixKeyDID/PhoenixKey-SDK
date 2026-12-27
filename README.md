@@ -107,11 +107,12 @@ document.querySelector("#sign-in-with-phoenixkey")!.addEventListener("click", ()
 ```ts
 import { consumeHandoff } from "@phoenixkeydid/phoenixkey-sdk";
 
-const expectedState = sessionStorage.getItem("pk_state");
-if (!expectedState) throw new Error("This sign-in did not start here");
-
 // Reads the token from the URL fragment, checks `state`, and wipes the fragment.
-const handoff = consumeHandoff({ expectedState });
+// No stored `state` means this browser did not start the sign-in: always pass the
+// key, even when the value is undefined, and 0.13.0 or later throws `state_mismatch`.
+const handoff = consumeHandoff({
+  expectedState: sessionStorage.getItem("pk_state") ?? undefined,
+});
 if (!handoff) throw new Error("No pass in this address: sign in again");
 sessionStorage.removeItem("pk_state");
 

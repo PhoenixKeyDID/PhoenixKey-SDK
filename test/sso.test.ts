@@ -234,6 +234,23 @@ describe("readHandoff — đối chiếu state", () => {
     ).toThrow(PhoenixKeyError);
   });
 
+  it.each([undefined, ""])("trình duyệt chưa cất state (%p) ⇒ ném, không bỏ qua phép đối chiếu", (expectedState) => {
+    const urls = [
+      frag(CB, { app_token: APP_TOKEN }),
+      frag(CB, { app_token: APP_TOKEN, state: "" }),
+      frag(CB, { app_token: APP_TOKEN, state: "unknown-state" }),
+    ];
+    for (const url of urls) {
+      expect(() => readHandoff(url, { expectedState })).toThrow(
+        expect.objectContaining({ name: "PhoenixKeyError", code: "state_mismatch" }),
+      );
+    }
+  });
+
+  it("trang callback mở thẳng, không có thẻ, thì vẫn là null", () => {
+    expect(readHandoff(CB, { expectedState: undefined })).toBeNull();
+  });
+
   it("không truyền expectedState thì không đối chiếu — trách nhiệm chuyển sang người gọi", () => {
     const out = readHandoff(frag(CB, { app_token: APP_TOKEN, state: "bat-ky" }));
     expect(out?.state).toBe("bat-ky");
@@ -387,7 +404,8 @@ describe("khớp hợp đồng với buildHandoffHref của Frontend", () => {
  * | # | Mệnh đề gỡ trong `src/sso.ts`                          | Bài đỏ                                                        |
  * |---|--------------------------------------------------------|---------------------------------------------------------------|
  * | 1 | Vòng lặp `FORBIDDEN_HANDOFF_KEYS` trong `readHandoff`   | "session_token trong fragment ⇒ ném…" + "cả ba loại thẻ rộng…" |
- * | 2 | Nhánh `opts.expectedState !== undefined` (bỏ đối chiếu) | "state lệch ⇒ ném…" + "chờ state mà fragment không có state…"  |
+ * | 2 | Cả nhánh ném `state_mismatch` (bỏ đối chiếu)           | "state lệch ⇒ ném…" + "chờ state mà fragment không có state…"  |
+ * | 2a| Vế `!opts.expectedState` trong nhánh đó                | "trình duyệt chưa cất state (…) ⇒ ném…"                        |
  * | 3 | `erase()` trong nhánh `catch` của `consumeHandoff`      | "lượt bàn giao BỊ TỪ CHỐI vẫn được dọn…"                       |
  * | 4 | `erase()` trong nhánh thành công                        | "trả về lượt bàn giao VÀ gỡ thẻ khỏi URL" + "dùng replaceState…"|
  * | 5 | Cổng giao thức http/https trong `buildLoginUrl`         | "giao thức ngoài http/https bị từ chối"                        |
