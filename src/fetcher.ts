@@ -206,7 +206,7 @@ export function createFetcher(defaultBaseUrl: string) {
           status: res.status,
           rawCode: body.code,
           code: ERROR_CODE_MAP[body.code] ?? `code_${body.code}`,
-          message: body.message ?? "Unknown error",
+          message: usableMessage(body.message) ?? "Unknown error",
           details: body,
         });
       }
@@ -217,6 +217,11 @@ export function createFetcher(defaultBaseUrl: string) {
     // safe defensive — chấp nhận bất kỳ JSON shape nào).
     return body as unknown as T;
   };
+}
+
+/** The server's message, or undefined when it is not text or is blank. */
+function usableMessage(message: unknown): string | undefined {
+  return typeof message === "string" && message.trim() !== "" ? message : undefined;
 }
 
 /**
@@ -236,8 +241,7 @@ export async function errorFromResponse(
     const reading = res.json() as Promise<DataResponse<unknown>>;
     const body = await (bodyTimeoutMs === undefined ? reading : within(reading, bodyTimeoutMs));
     rawCode = typeof body?.code === "number" ? body.code : undefined;
-    const message: unknown = body?.message;
-    if (typeof message === "string" && message.trim() !== "") serverMessage = message;
+    serverMessage = usableMessage(body?.message);
     details = body;
   } catch {
     /* body not JSON, or not finished in time */

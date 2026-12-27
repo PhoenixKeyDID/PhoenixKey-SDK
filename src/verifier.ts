@@ -316,7 +316,7 @@ export class PhoenixKeyVerifier {
         const body = (await res.json()) as { code?: unknown; message?: unknown };
         if (typeof body?.code === "number") {
           rawCode = body.code;
-          if (typeof body.message === "string") serverMessage = body.message;
+          if (typeof body.message === "string" && body.message.trim() !== "") serverMessage = body.message;
         }
       } catch {
         /* thân không phải JSON — thông điệp cũ như cũ */

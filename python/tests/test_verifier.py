@@ -186,6 +186,16 @@ def _serve_error(status, body):
     return lambda url, headers: HttpResponse(status, body)
 
 
+@pytest.mark.parametrize("message", ["", "  "])
+def test_lookup_error_with_blank_message_uses_the_fallback(message):
+    body = json.dumps({"code": 3002, "message": message}).encode()
+    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(404, body))
+    with pytest.raises(PhoenixKeyError) as ei:
+        v.resolve_key("did:phoenix:aaaaaaaaaaaaa:" + "0" * 64)
+    assert ei.value.raw_code == 3002
+    assert ei.value.message == "PhoenixKey pubkey lookup failed: 404"
+
+
 def test_lookup_error_keeps_server_code_2094_and_message():
     body = json.dumps({"code": 2094, "message": _MSG_2094}).encode()
     v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(400, body))

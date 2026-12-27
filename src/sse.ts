@@ -102,6 +102,7 @@ export class ResilientSSE<T = unknown> {
           // 4xx (except 429) — non-retryable
           if (response.status >= 400 && response.status < 500 && response.status !== 429) {
             this.stopped = true;
+            // `onerror` rethrows this, and `fetchEventSource` then aborts the request, body included.
             throw await errorFromResponse(response, ERROR_BODY_TIMEOUT_MS);
           }
           throw new Error(`Unexpected SSE response ${response.status}`);

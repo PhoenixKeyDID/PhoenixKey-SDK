@@ -83,6 +83,18 @@ describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thấ
     expect(err.message).toBe("PhoenixKey pubkey lookup failed: 400");
   });
 
+  it.each(["", "  "])("câu của máy chủ rỗng (%j) ⇒ giữ rawCode, message dùng câu dự phòng", async (message) => {
+    mockError(404, JSON.stringify({ code: 3002, message }));
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+
+    await expect(v.resolveKey(DID)).rejects.toMatchObject({
+      status: 404,
+      code: "resolve_failed",
+      rawCode: 3002,
+      message: "PhoenixKey pubkey lookup failed: 404",
+    });
+  });
+
   it("phong bì JSON mà code không phải số ⇒ không bịa mã, giữ thông điệp cũ", async () => {
     mockError(500, JSON.stringify({ code: "oops", message: "boom" }));
     const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
