@@ -45,6 +45,9 @@ export type SseOptions = {
   maxDelayMs?: number;
 };
 
+/** A refused stream reports its status after this long even if the error body never finishes. */
+const ERROR_BODY_TIMEOUT_MS = 2000;
+
 export class ResilientSSE<T = unknown> {
   private controller: AbortController | null = null;
   private retryDelay: number;
@@ -99,7 +102,7 @@ export class ResilientSSE<T = unknown> {
           // 4xx (except 429) — non-retryable
           if (response.status >= 400 && response.status < 500 && response.status !== 429) {
             this.stopped = true;
-            throw await errorFromResponse(response);
+            throw await errorFromResponse(response, ERROR_BODY_TIMEOUT_MS);
           }
           throw new Error(`Unexpected SSE response ${response.status}`);
         },

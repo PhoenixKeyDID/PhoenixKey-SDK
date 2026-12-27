@@ -219,18 +219,28 @@ export function createFetcher(defaultBaseUrl: string) {
   };
 }
 
-/** Builds the error for a non-2xx response, reading the server's `{code, message}` body when it is JSON. */
-export async function errorFromResponse(res: Response): Promise<PhoenixKeyError> {
+/**
+ * Builds the error for a non-2xx response, reading the server's `{code, message}` body when it is JSON.
+ *
+ * With `bodyTimeoutMs`, a body that has not finished by then is given up on and the error carries the
+ * status alone. The caller must then abort the request, because the body is still being read.
+ */
+export async function errorFromResponse(
+  res: Response,
+  bodyTimeoutMs?: number,
+): Promise<PhoenixKeyError> {
   let rawCode: number | undefined;
   let serverMessage: string | undefined;
   let details: unknown;
   try {
-    const body = (await res.json()) as DataResponse<unknown>;
+    const reading = res.json() as Promise<DataResponse<unknown>>;
+    const body = await (bodyTimeoutMs === undefined ? reading : within(reading, bodyTimeoutMs));
     rawCode = typeof body?.code === "number" ? body.code : undefined;
-    serverMessage = body?.message;
+    const message: unknown = body?.message;
+    if (typeof message === "string" && message.trim() !== "") serverMessage = message;
     details = body;
   } catch {
-    /* body not JSON */
+    /* body not JSON, or not finished in time */
   }
   return new PhoenixKeyError({
     status: res.status,
@@ -239,7 +249,20 @@ export async function errorFromResponse(res: Response): Promise<PhoenixKeyError>
       rawCode !== undefined && ERROR_CODE_MAP[rawCode]
         ? ERROR_CODE_MAP[rawCode]
         : `http_${res.status}`,
-    message: serverMessage ?? res.statusText,
+    // `statusText` is always empty over HTTP/2, so it cannot be the fallback.
+    message: serverMessage ?? `HTTP ${res.status}`,
     details,
   });
+}
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`not finished after ${ms}ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

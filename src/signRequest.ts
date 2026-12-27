@@ -130,6 +130,9 @@ export class SignRequestModule {
    * Listen SSE events "signed" + "cancelled" — share channel với
    * /auth/session/{id}/stream qua cùng sessionId.
    *
+   * `onClose(error)` có `error` khi máy chủ từ chối luồng (4xx trừ 429) và SDK không thử lại;
+   * không có tham số khi chính ứng dụng gọi `close()`.
+   *
    * @example
    * ```ts
    * const stream = client.signRequest.openStream(currentSessionId, sessionToken, {

@@ -14,7 +14,8 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Sửa
 
-- `ResilientSSE`: khi máy chủ từ chối luồng (4xx trừ 429), `onClose` nhận `PhoenixKeyError` có `status`, `code`, `rawCode`, `message`. Trước đây `onClose()` chạy không tham số, giống hệt lúc ứng dụng tự gọi `close()`, nên trang vẫn hiện mã QR đã hỏng. `onClose` nay chạy đúng một lần cho mỗi luồng.
+- `ResilientSSE`: khi máy chủ từ chối luồng (4xx trừ 429), `onClose` nhận `PhoenixKeyError` có `status`, `code`, `rawCode`, `message`. Trước đây `onClose()` chạy không tham số, giống hệt lúc ứng dụng tự gọi `close()`, nên trang vẫn hiện mã QR đã hỏng. `onClose` nay chạy nhiều nhất một lần cho mỗi luồng; luồng còn thử lại thì chưa chạy. Thân lỗi không kết thúc trong 2 giây thì `onClose` nhận lỗi chỉ có `status` và `code: http_<status>` ([#92](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/92)).
+- `PhoenixKeyError.message` không còn rỗng hoặc sai kiểu khi máy chủ trả lỗi không kèm câu chữ: nay là `HTTP <status>`, thay cho `statusText` vốn luôn rỗng trên HTTP/2 ([#92](https://github.com/PhoenixKeyDID/PhoenixKey-SDK/issues/92)).
 - `method.md` mục 3: tên khoá trong tài liệu DID mẫu theo đúng máy chủ đang trả (`#device-key`, `#controller-key`), và `assertionMethod` trỏ `#controller-key`.
 - `AppTokenVerifier` (TypeScript và Python): `jti` hoặc `gid` có mặt mà không phải chuỗi khác rỗng (số, đối tượng, mảng, `null`, `""`) nay làm cả token ra `malformed_token`. Trước đây `jti` sai kiểu bị bỏ lặng lẽ, bên chống dùng lại theo `jti` tưởng token không có mã; `gid: ""` được giữ nguyên, bên viết `if (claims.gid)` đọc nhầm thành lượt đăng nhập. Token do máy chủ PhoenixKey phát không đổi kết quả: `jti` luôn là UUID, và máy chủ từ chối phát `gid` trống.
 - `INTEGRATION.md`: tạo DID người dùng theo ba bước `/identity/genesis/*`; `POST /identity/register` đã ngừng (410, mã `5211`).
