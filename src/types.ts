@@ -455,7 +455,7 @@ export type SseHandlers<T = unknown> = {
   onReconnect?: () => void;
   onRetry?: (attempt: number, delayMs: number) => void;
   /**
-   * Fired once, when the stream ends for good.
+   * Fired at most once, when the stream ends for good. A stream that keeps retrying never fires it.
    * - No argument: your code called `close()`.
    * - `error`: the server refused the stream (4xx except 429) and the SDK will not retry.
    *   Show it, otherwise the page keeps displaying a QR nobody can use.
