@@ -108,4 +108,23 @@ describe("createFetcher — error mapping", () => {
     const f = createFetcher(BASE);
     await expect(f("/x")).rejects.toMatchObject({ code: "session_expired", status: 401 });
   });
+
+  it.each([[""], ["  "], [{ text: "x" }], [null], [undefined]])(
+    "uses the fallback message for an error in a 2xx envelope with message %j",
+    async (message) => {
+      mockFetch(async () => Response.json({ code: 1302, message }));
+      const f = createFetcher(BASE);
+      await expect(f("/x")).rejects.toMatchObject({
+        code: "session_expired",
+        status: 200,
+        message: "Unknown error",
+      });
+    },
+  );
+
+  it("keeps the server's message for an error in a 2xx envelope", async () => {
+    mockFetch(async () => Response.json({ code: 1302, message: "expired" }));
+    const f = createFetcher(BASE);
+    await expect(f("/x")).rejects.toMatchObject({ status: 200, message: "expired" });
+  });
 });
