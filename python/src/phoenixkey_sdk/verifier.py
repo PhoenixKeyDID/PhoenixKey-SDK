@@ -414,7 +414,7 @@ class PhoenixKeyVerifier:
                 if isinstance(code, int) and not isinstance(code, bool):
                     raw_code = code
                     message = body.get("message")
-                    if isinstance(message, str):
+                    if isinstance(message, str) and message.strip():
                         server_message = message
             raise PhoenixKeyError(
                 status=res.status,
