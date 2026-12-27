@@ -234,6 +234,16 @@ describe("readHandoff — đối chiếu state", () => {
     ).toThrow(PhoenixKeyError);
   });
 
+  it.each([undefined, ""])("trình duyệt chưa cất state (%p) ⇒ ném, không bỏ qua phép đối chiếu", (expectedState) => {
+    for (const state of ["unknown-state", ""]) {
+      expect(() => readHandoff(frag(CB, { app_token: APP_TOKEN, state }), { expectedState })).toThrow(PhoenixKeyError);
+    }
+  });
+
+  it("trang callback mở thẳng, không có thẻ, thì vẫn là null", () => {
+    expect(readHandoff(CB, { expectedState: undefined })).toBeNull();
+  });
+
   it("không truyền expectedState thì không đối chiếu — trách nhiệm chuyển sang người gọi", () => {
     const out = readHandoff(frag(CB, { app_token: APP_TOKEN, state: "bat-ky" }));
     expect(out?.state).toBe("bat-ky");

@@ -26,7 +26,7 @@
  *
  * // ── 3. Trang /callback của bạn: nhận, và XOÁ khỏi thanh địa chỉ ──────────
  * const handoff = consumeHandoff({
- *   expectedState: sessionStorage.getItem("pk_state") ?? undefined,
+ *   expectedState: sessionStorage.getItem("pk_state") ?? undefined, // chưa cất ⇒ bị từ chối
  * });
  * if (!handoff) return;                            // không phải lượt bàn giao
  * sessionStorage.removeItem("pk_state");
@@ -220,8 +220,10 @@ export type Handoff = {
 export type ReadHandoffOptions = {
   /**
    * `state` bạn đã cất ở bước 1. Truyền vào thì hàm tự đối chiếu và NÉM khi
-   * lệch. Bỏ qua thì bạn phải tự so — và nếu không so ở đâu cả thì luồng của
-   * bạn không chặn được ca ghép phiên.
+   * lệch. Truyền `undefined` hoặc chuỗi rỗng, tức trình duyệt này chưa từng cất
+   * `state`, thì lượt có thẻ cũng bị NÉM.
+   * Không truyền khoá này thì bạn phải tự so — và nếu không so ở đâu cả thì
+   * luồng của bạn không chặn được ca ghép phiên.
    */
   expectedState?: string;
 };
@@ -271,7 +273,7 @@ export function readHandoff(
   if (!appToken) return null;
 
   const state = params.get(HANDOFF_KEY_STATE) ?? undefined;
-  if (opts.expectedState !== undefined && state !== opts.expectedState) {
+  if ("expectedState" in opts && (!opts.expectedState || state !== opts.expectedState)) {
     throw new PhoenixKeyError({
       status: 0,
       code: "state_mismatch",

@@ -2,6 +2,12 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
+## Chưa phát hành
+
+### Sửa
+
+- `readHandoff`, `consumeHandoff`: truyền `expectedState` là `undefined` hoặc chuỗi rỗng nay ném `state_mismatch` khi URL có mang thẻ; trước đây phép đối chiếu bị bỏ qua. Trang nào nhận thẻ mà không tự khởi động lượt đăng nhập, và có truyền khoá này, sẽ bắt đầu nhận lỗi.
+
 ## 0.12.0 — 2026-12-27
 
 ### Thêm

@@ -432,6 +432,7 @@ location.assign(buildLoginUrl({
 import { consumeHandoff } from "@phoenixkeydid/phoenixkey-sdk";
 
 const handoff = consumeHandoff({
+  // Trình duyệt chưa cất `state` thì hàm ném `state_mismatch`.
   expectedState: sessionStorage.getItem("pk_state") ?? undefined,
 });
 if (handoff) {
