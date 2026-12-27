@@ -203,6 +203,9 @@ export class AuthModule {
    *       // resync state
    *     }
    *   },
+   *   onClose: (error) => {
+   *     if (error) showLoginError(error.code, error.message); // server refused the stream
+   *   },
    * });
    * await stream.connect();
    * ```
