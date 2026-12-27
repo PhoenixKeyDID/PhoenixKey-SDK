@@ -2,11 +2,11 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
-## Chưa phát hành
+## 0.13.0 — 2026-12-27
 
 ### Sửa
 
-- `readHandoff`, `consumeHandoff`: truyền `expectedState` là `undefined` hoặc chuỗi rỗng nay ném `state_mismatch` khi URL có mang thẻ; trước đây phép đối chiếu bị bỏ qua. Trang nào nhận thẻ mà không tự khởi động lượt đăng nhập, và có truyền khoá này, sẽ bắt đầu nhận lỗi. Bản phát hành chứa mục này tăng số minor.
+- `readHandoff`, `consumeHandoff`: truyền `expectedState` là `undefined` hoặc chuỗi rỗng nay ném `state_mismatch` khi URL có mang thẻ; trước đây phép đối chiếu bị bỏ qua. Trang nào nhận thẻ mà không tự khởi động lượt đăng nhập, và có truyền khoá này, sẽ bắt đầu nhận lỗi. Số minor tăng vì lý do này.
 - `README.md`: mẫu trang callback không còn tự ném lỗi trước khi gọi `consumeHandoff`; ném trước thì thẻ nằm lại trên thanh địa chỉ.
 
 ## 0.12.0 — 2026-12-27

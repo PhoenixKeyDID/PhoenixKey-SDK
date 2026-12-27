@@ -1,6 +1,6 @@
 {
   "name": "@phoenixkeydid/phoenixkey-sdk",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "description": "Identity & auth SDK for the MagicLamp / Aladin ecosystem (PhoenixKey)",
   "main": "./dist/index.js",
