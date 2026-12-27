@@ -6,6 +6,7 @@
  * - Auto-fires onReconnect so callers can poll /auth/session/{id}/status
  *   to catch state missed while offline
  * - Heartbeat comments (`: ping`) are silently discarded
+ * - A 4xx (except 429) ends the stream; `onClose` receives the server's error
  *
  * Spec §15.1
  *
@@ -27,7 +28,8 @@
  */
 
 import { fetchEventSource } from "@microsoft/fetch-event-source";
-import { SseEvent, SseHandlers } from "./types";
+import { errorFromResponse } from "./fetcher";
+import { PhoenixKeyError, SseEvent, SseHandlers } from "./types";
 
 export type SseOptions = {
   /** Path or full URL. Paths are prefixed with sseBaseUrl. */
@@ -49,6 +51,7 @@ export class ResilientSSE<T = unknown> {
   private readonly maxDelay: number;
   private readonly initialDelay: number;
   private stopped = false;
+  private closeNotified = false;
   private retryAttempt = 0;
 
   constructor(
@@ -96,7 +99,7 @@ export class ResilientSSE<T = unknown> {
           // 4xx (except 429) — non-retryable
           if (response.status >= 400 && response.status < 500 && response.status !== 429) {
             this.stopped = true;
-            throw new Error(`SSE rejected with ${response.status}`);
+            throw await errorFromResponse(response);
           }
           throw new Error(`Unexpected SSE response ${response.status}`);
         },
@@ -117,7 +120,7 @@ export class ResilientSSE<T = unknown> {
         },
 
         onerror: (err) => {
-          console.warn("[PhoenixKey SSE] connection error — will retry", err);
+          if (!this.stopped) console.warn("[PhoenixKey SSE] connection error — will retry", err);
           throw err;
         },
 
@@ -127,7 +130,7 @@ export class ResilientSSE<T = unknown> {
       });
     } catch (err) {
       if (this.stopped) {
-        this.handlers.onClose?.();
+        this.notifyClose(err instanceof PhoenixKeyError ? err : undefined);
         return;
       }
       this.retryAttempt += 1;
@@ -148,6 +151,12 @@ export class ResilientSSE<T = unknown> {
   close(): void {
     this.stopped = true;
     this.controller?.abort();
-    this.handlers.onClose?.();
+    this.notifyClose();
+  }
+
+  private notifyClose(error?: PhoenixKeyError): void {
+    if (this.closeNotified) return;
+    this.closeNotified = true;
+    this.handlers.onClose?.(error);
   }
 }

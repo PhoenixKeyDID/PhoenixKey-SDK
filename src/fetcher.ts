@@ -171,27 +171,7 @@ export function createFetcher(defaultBaseUrl: string) {
 
     // Non-2xx → parse error body if JSON, throw PhoenixKeyError
     if (!res.ok) {
-      let rawCode: number | undefined;
-      let serverMessage: string | undefined;
-      let details: unknown;
-      try {
-        const body = (await res.json()) as DataResponse<unknown>;
-        rawCode = typeof body?.code === "number" ? body.code : undefined;
-        serverMessage = body?.message;
-        details = body;
-      } catch {
-        /* body not JSON */
-      }
-      throw new PhoenixKeyError({
-        status: res.status,
-        rawCode,
-        code:
-          rawCode !== undefined && ERROR_CODE_MAP[rawCode]
-            ? ERROR_CODE_MAP[rawCode]
-            : `http_${res.status}`,
-        message: serverMessage ?? res.statusText,
-        details,
-      });
+      throw await errorFromResponse(res);
     }
 
     if (!json || res.status === 204) return undefined as T;
@@ -226,4 +206,29 @@ export function createFetcher(defaultBaseUrl: string) {
     // safe defensive — chấp nhận bất kỳ JSON shape nào).
     return body as unknown as T;
   };
+}
+
+/** Builds the error for a non-2xx response, reading the server's `{code, message}` body when it is JSON. */
+export async function errorFromResponse(res: Response): Promise<PhoenixKeyError> {
+  let rawCode: number | undefined;
+  let serverMessage: string | undefined;
+  let details: unknown;
+  try {
+    const body = (await res.json()) as DataResponse<unknown>;
+    rawCode = typeof body?.code === "number" ? body.code : undefined;
+    serverMessage = body?.message;
+    details = body;
+  } catch {
+    /* body not JSON */
+  }
+  return new PhoenixKeyError({
+    status: res.status,
+    rawCode,
+    code:
+      rawCode !== undefined && ERROR_CODE_MAP[rawCode]
+        ? ERROR_CODE_MAP[rawCode]
+        : `http_${res.status}`,
+    message: serverMessage ?? res.statusText,
+    details,
+  });
 }

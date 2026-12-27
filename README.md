@@ -275,6 +275,11 @@ const stream = phoenix.auth.openStream(init.session_id, init.temp_token, {
     const s = await phoenix.auth.getStatus(init.session_id, init.temp_token);
     if (s.status === "approved") stream.close();
   },
+  onClose: (error) => {
+    // `error` is set only when the server refused the stream (4xx); the SDK does not retry.
+    // Without this branch the page keeps showing a QR that can no longer sign anyone in.
+    if (error) showLoginError(error.code, error.message);
+  },
 });
 await stream.connect();
 ```

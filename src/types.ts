@@ -454,7 +454,13 @@ export type SseHandlers<T = unknown> = {
   /** Fired on every reconnect — caller should poll status to catch missed events. */
   onReconnect?: () => void;
   onRetry?: (attempt: number, delayMs: number) => void;
-  onClose?: () => void;
+  /**
+   * Fired once, when the stream ends for good.
+   * - No argument: your code called `close()`.
+   * - `error`: the server refused the stream (4xx except 429) and the SDK will not retry.
+   *   Show it, otherwise the page keeps displaying a QR nobody can use.
+   */
+  onClose?: (error?: PhoenixKeyError) => void;
 };
 
 // ─── Session Storage ──────────────────────────────────────────────────────────
