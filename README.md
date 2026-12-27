@@ -665,6 +665,39 @@ owner-only, by backend design, not something the SDK can loosen.
 
 ---
 
+## Give a VM, container or server its own DID
+
+Run one command on the machine that needs an identity: a build runner, a server, a container where an AI agent works.
+
+```bash
+npx --package https://github.com/PhoenixKeyDID/PhoenixKey-SDK/releases/download/v<version>/phoenixkey-sdk.tgz \
+  phoenixkey device enroll --owner did:phoenix:<you> --class ci_runner
+```
+
+1. The machine makes its own key in `~/.phoenixkey/device.json` (mode 600). The key never leaves it.
+2. It prints a QR code, the same content as a link, and a check code.
+3. You open the link in the Aladin app, compare the check code, and accept with your fingerprint or face.
+4. The machine confirms you are the owner it was told to expect and becomes a DeviceDID you own.
+
+To check the package before running it, download it with `SHA256SUMS` from the same release and run `sha256sum -c SHA256SUMS`.
+
+Your phone key is never copied to the machine, and you can revoke the machine without touching your other devices.
+
+| Option | Meaning |
+|---|---|
+| `--owner <did>` | The only owner to accept. Without it, the command asks at the terminal; with no terminal it stops. |
+| `--class <name>` | What the machine is: `a-z`, `0-9`, `_` (default `server`). |
+| `--key-file <path>` | Where the key lives. In a container, put it on a volume, or every start is a new machine. |
+| `--json` | Result as one line of JSON on standard output. |
+
+`phoenixkey device status` tells whether the machine is still accepted. Exit codes: `0` active, `1` error, `2` wrong usage, `3` not enrolled, refused, expired or revoked.
+
+- Needs Node 18.3 or newer and an app version that can claim devices. Both the machine and the phone need the network; there is no offline mode.
+- A DeviceDID says *which machine this is and who owns it*. It does not by itself allow the machine to spend or to sign for you.
+- Enroll when the machine starts, not while building an image: every container from that image would hold the same key.
+- The link is printed, so it ends up in the log of a CI job. A reader of the log can claim first; with `--owner` the machine refuses them, and you run the command again.
+- For a key inside a TPM or HSM, use `client.enrollment` with your own `DeviceSigner`.
+
 ## Errors
 
 All SDK methods throw `PhoenixKeyError`:

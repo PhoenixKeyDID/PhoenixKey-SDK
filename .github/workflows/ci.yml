@@ -62,7 +62,8 @@ jobs:
           set -eu
           for f in \
             dist/index.js dist/index.mjs dist/index.d.ts \
-            dist/verifier.js dist/verifier.mjs dist/verifier.d.ts
+            dist/verifier.js dist/verifier.mjs dist/verifier.d.ts \
+            dist/cli.js
           do
             test -s "$f" || { echo "THIẾU hoặc rỗng: $f"; exit 1; }
             echo "OK: $f"

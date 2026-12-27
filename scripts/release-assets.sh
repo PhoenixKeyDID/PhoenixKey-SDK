@@ -21,7 +21,7 @@ mkdir -p "$out"
 # so leaving it behind would put it in any later `npm pack`.
 trap 'rm -rf dist/browser' EXIT
 
-for f in dist/index.js dist/index.mjs dist/index.d.ts dist/verifier.js dist/verifier.mjs dist/verifier.d.ts; do
+for f in dist/index.js dist/index.mjs dist/index.d.ts dist/verifier.js dist/verifier.mjs dist/verifier.d.ts dist/cli.js; do
   test -s "$f" || { echo "missing or empty: $f (run npm run build first)" >&2; exit 1; }
 done
 

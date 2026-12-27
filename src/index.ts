@@ -242,3 +242,28 @@ export {
   displayEggAddress,
 } from "./eggAddress";
 export type { EggNetwork, EggAddress, EggAddressDisplay, EggAddressErrorCode } from "./eggAddress";
+
+// Headless device enrollment (VM, container, CI runner, server)
+export {
+  DeviceEnrollmentModule,
+  DEVICE_POP_PREFIX,
+  DEVICE_OFFER_POLL_PREFIX,
+  DEVICE_OFFER_REJECT_PREFIX,
+  DEVICE_OFFER_CHECK_PREFIX,
+  DEVICE_ENROLLMENT_LINK_PREFIX,
+  buildDeviceProofMessage,
+  buildDeviceClaimMessage,
+  buildDeviceEnrollmentLink,
+  parseDeviceEnrollmentLink,
+  deviceEnrollmentCheckCode,
+} from "./enrollment";
+export type {
+  DeviceKeyType,
+  DeviceSigner,
+  DeviceProofInput,
+  DeviceClaimInput,
+  DeviceEnrollmentLink,
+  DeviceEnrollmentOffer,
+  DeviceEnrollmentStatus,
+  DeviceVerification,
+} from "./enrollment";

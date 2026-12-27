@@ -27,6 +27,7 @@ import { SupportModule } from "./support";
 import { WalletModule } from "./wallet";
 import { WakemeModule } from "./wakeme";
 import { DeviceModule } from "./device";
+import { DeviceEnrollmentModule } from "./enrollment";
 import { GuardianModule } from "./guardian";
 import { OrgModule } from "./org";
 import { PoolModule } from "./pool";
@@ -93,6 +94,9 @@ export class PhoenixKeyClient {
   readonly wakeme: WakemeModule;
   /** Vòng đời thiết bị tự-quản — xem/đặt tên/thu hồi (đòi phiên vai owner). */
   readonly devices: DeviceModule;
+
+  /** A machine without a screen asking to become a DeviceDID. No session needed. */
+  readonly enrollment: DeviceEnrollmentModule;
   /** Mạng lưới người bảo hộ khôi phục — thêm/gỡ/liệt kê (Social Recovery). */
   readonly guardians: GuardianModule;
   /** Vòng đời OrgDID + Grant uỷ quyền thao tác LAMP. */
@@ -195,6 +199,7 @@ export class PhoenixKeyClient {
       boundSession.getSessionToken,
     );
     this.devices = new DeviceModule(this.config.apiBaseUrl, boundSession.getSessionToken);
+    this.enrollment = new DeviceEnrollmentModule(this.config.apiBaseUrl);
     this.guardians = new GuardianModule(
       this.config.apiBaseUrl,
       boundSession.getSessionToken,
