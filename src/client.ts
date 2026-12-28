@@ -177,6 +177,7 @@ export class PhoenixKeyClient {
     this.asset = new AssetModule(
       this.config.apiBaseUrl,
       boundSession.getSessionToken,
+      this.config.environment,
     );
 
     this.activity = new ActivityModule(

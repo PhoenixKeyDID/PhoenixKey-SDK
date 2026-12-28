@@ -9,7 +9,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 - Tên mạng trong thông điệp ký ngoài chuỗi. Ở `mainnet` và `preview`, byte được ký là `PHOENIXKEY_NET:<mạng>:` rồi tới thông điệp; ở `preprod` byte giữ nguyên. Hàm dùng chung: `wrapOffchainMessage` (TypeScript, có ở cả hai lối vào) và `wrap_offchain_message` (Python). Tên mạng lạ ra lỗi `offchain_network_unknown`; thông điệp đã mang tiền tố ra `offchain_already_wrapped`.
 - `PhoenixKeyVerifier` nhận `network` (TypeScript và Python), mặc định `preprod`. Chữ ký của mạng khác bị từ chối.
 - `DeviceEnrollmentModule`, `buildDeviceProofMessage`, `buildDeviceClaimMessage` nhận tham số `network`, mặc định `preprod`. Lệnh `phoenixkey device` có `--network`.
-- `buildAssetMintChallenge` và `createAsset` nhận `network`: ngoài Preprod, tên mạng là trường thứ bảy của thông điệp và được gửi trong thân yêu cầu.
+- `buildAssetMintChallenge` và `createAsset` nhận `network`: ngoài Preprod, tên mạng là trường thứ bảy của thông điệp và được gửi trong thân yêu cầu. `client.asset` lấy mạng từ `environment`; `request.network` khác `environment` thì `createAsset` ném `asset_network_mismatch` trước khi gửi.
 - `environment` nhận thêm `"preview"`.
 
 ### Sửa

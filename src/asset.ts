@@ -20,7 +20,7 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { createFetcher, FetchOptions } from "./fetcher";
 import { canonicalMessage } from "./internal/canonicalMessage";
-import { wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
+import { assertCardanoNetwork, wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
 import { PhoenixKeyError } from "./types";
 
 // ─── Canonical challenge ──────────────────────────────────────────────────────
@@ -422,7 +422,9 @@ export class AssetModule {
   constructor(
     private readonly baseUrl: string,
     private readonly _getSessionToken: () => string | null,
+    private readonly cardanoNetwork: CardanoNetwork = "preprod",
   ) {
+    assertCardanoNetwork(cardanoNetwork);
     this.fetch = createFetcher(baseUrl);
   }
 
@@ -448,6 +450,9 @@ export class AssetModule {
    * `physical_id_already_claimed` (409) — ràng buộc UNIQUE dưới DB quyết định,
    * không có khe hở đua.
    *
+   * `request.network` bỏ trống thì dùng mạng của client (`environment`). Khác mạng
+   * của client thì ném `asset_network_mismatch` ngay, không gửi đi.
+   *
    * @throws PhoenixKeyError với `code` trong {@link ASSET_ERROR_CODES}, hoặc mã
    *   chung của fetcher (`timeout`, `network_error`, `http_<status>`).
    */
@@ -459,7 +464,15 @@ export class AssetModule {
 
     // Dựng thách thức để kiểm đầu vào ngay tại chỗ gọi: `assetClass` ngoài tập
     // và `locationProof` quá dài ném lỗi ở đây thay vì đi một vòng mạng.
-    buildAssetMintChallenge(request);
+    const network = request.network ?? this.cardanoNetwork;
+    if (network !== this.cardanoNetwork) {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "asset_network_mismatch",
+        message: `createAsset: request.network is "${network}" but the client is configured for "${this.cardanoNetwork}"`,
+      });
+    }
+    buildAssetMintChallenge({ ...request, network });
 
     const body: Record<string, string> = {
       owner_did: request.ownerDid,
@@ -473,8 +486,8 @@ export class AssetModule {
     if (request.locationProof != null) {
       body.location_proof = request.locationProof;
     }
-    if (request.network != null && request.network !== "preprod") {
-      body.network = request.network;
+    if (network !== "preprod") {
+      body.network = network;
     }
 
     try {

@@ -215,17 +215,49 @@ describe("message builders", () => {
     );
   });
 
-  it.each([
-    [undefined, undefined],
-    ["preprod", undefined],
-    ["preview", "preview"],
-    ["mainnet", "mainnet"],
-  ] as const)("createAsset for %s sends network %s", async (network, sent) => {
-    const spy = jest
+  const stubFetch = () =>
+    jest
       .spyOn(globalThis, "fetch")
       .mockImplementation((async () => new Response(JSON.stringify({ code: 1000, result: {} }))) as typeof fetch);
-    await new AssetModule(API, () => "session").createAsset({ ...asset, network, ownerSignature: "00" });
+
+  it.each([
+    [undefined, undefined, undefined],
+    ["preprod", undefined, undefined],
+    ["preprod", "preprod", undefined],
+    ["preview", undefined, "preview"],
+    ["preview", "preview", "preview"],
+    ["mainnet", undefined, "mainnet"],
+    ["mainnet", "mainnet", "mainnet"],
+  ] as const)("createAsset on a %s client with request %s sends network %s", async (configured, network, sent) => {
+    const spy = stubFetch();
+    await new AssetModule(API, () => "session", configured).createAsset({ ...asset, network, ownerSignature: "00" });
     expect(JSON.parse(String(spy.mock.calls[0][1]!.body)).network).toBe(sent);
+  });
+
+  it.each(
+    [undefined, ...NETWORKS].flatMap((configured) =>
+      NETWORKS.filter((n) => n !== (configured ?? "preprod")).map((n) => [configured, n] as const),
+    ),
+  )("createAsset on a %s client refuses request %s before sending", async (configured, network) => {
+    const spy = stubFetch();
+    await expect(
+      new AssetModule(API, () => "session", configured).createAsset({ ...asset, network, ownerSignature: "00" }),
+    ).rejects.toMatchObject({ code: "asset_network_mismatch" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("PhoenixKeyClient passes its environment to the asset module", async () => {
+    const spy = stubFetch();
+    const client = new PhoenixKeyClient({
+      appId: "test",
+      appName: "Test",
+      domain: "example.com",
+      apiBaseUrl: API,
+      environment: "mainnet",
+    });
+    jest.spyOn(client.asset as unknown as { _getSessionToken: () => string }, "_getSessionToken").mockReturnValue("session");
+    await client.asset.createAsset({ ...asset, ownerSignature: "00" });
+    expect(JSON.parse(String(spy.mock.calls[0][1]!.body)).network).toBe("mainnet");
   });
 });
 
