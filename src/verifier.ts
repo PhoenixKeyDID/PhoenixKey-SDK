@@ -15,8 +15,18 @@ import { sha256 } from "@noble/hashes/sha256";
 import { sha512 } from "@noble/hashes/sha512";
 import { SignIntent, PhoenixKeyError, IdentityPubkey, KeyRole, keyRoleFromClaim } from "./types";
 import { encodeRpAuthV1, encodeLegacyConcat } from "./envelope";
+import { assertCardanoNetwork, wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
+
+export { wrapOffchainMessage };
+export type { CardanoNetwork };
 
 export type VerifierConfig = {
+  /**
+   * Network whose signatures this verifier accepts: the one `phoenixkeyApiUrl`
+   * serves. Default: `"preprod"`. A signature made for any other network is
+   * `signature_invalid`; there is no fallback from one network to another.
+   */
+  network?: CardanoNetwork;
   /**
    * PhoenixKey API base URL, including the `/api/v1` context path.
    * Default: "https://api.phoenixkey.me/api/v1".
@@ -114,11 +124,15 @@ export class PhoenixKeyVerifier {
   private readonly cache = new Map<string, { key: IdentityPubkey; expiresAt: number }>();
   private readonly cacheTtl: number;
   private readonly acceptLegacyEnvelope: boolean;
+  private readonly network: CardanoNetwork;
 
   constructor(config: VerifierConfig = {}) {
     this.phoenixkeyApiUrl = (config.phoenixkeyApiUrl ?? "https://api.phoenixkey.me/api/v1").replace(/\/+$/, "");
     this.cacheTtl = config.cacheTtlMs ?? DEFAULT_CACHE_TTL;
     this.acceptLegacyEnvelope = config.acceptLegacyEnvelope ?? false;
+    const network = config.network ?? "preprod";
+    assertCardanoNetwork(network);
+    this.network = network;
   }
 
   /**
@@ -167,6 +181,12 @@ export class PhoenixKeyVerifier {
    * Recomputes canonical JSON of the intent (keys sorted, no whitespace),
    * SHA-256 hashes it, then verifies the signature. Caller is responsible for
    * checking nonce uniqueness in their own DB to prevent replay.
+   *
+   * Covers intents signed through `/sign`. The `intent_signature` of a login
+   * session opened with `sign_intent` never carries the network name, so on
+   * mainnet and preview it is `signature_invalid` here: check that one over the
+   * UTF-8 bytes of the session's `signing_message`. The same goes for the
+   * `WAKEME_ACTIVATION_APPROVAL` message, which is not an intent of this shape.
    */
   async verifyIntent(req: VerifyIntentRequest): Promise<VerifyResult> {
     const now = Math.floor(Date.now() / 1000);
@@ -284,7 +304,7 @@ export class PhoenixKeyVerifier {
     const pubkeyHex = key.public_key_hex;
 
     try {
-      const msgHash = sha256(messageBytes);
+      const msgHash = sha256(wrapOffchainMessage(this.network, messageBytes));
       const valid = p256.verify(hexToBytes(signatureHex), msgHash, hexToBytes(pubkeyHex));
       return { valid, user_did: userDid, reason: valid ? undefined : "signature_invalid" };
     } catch (e) {

@@ -48,6 +48,11 @@ U32BE(n)  = 4 byte, big-endian
 U64BE(n)  = 8 byte, big-endian
 ```
 
+Ngoài Preprod, thứ được ký và băm là `PHOENIXKEY_NET:<mạng>:` ‖ `message_bytes`
+(`preview`, `mainnet`); ở Preprod là `message_bytes` nguyên vẹn. Bên kiểm đặt mạng ở
+`new PhoenixKeyVerifier({ network })`, Python là `PhoenixKeyVerifier(network=…)`. Các
+vector dưới đây là `message_bytes` chưa bọc.
+
 Chữ ký: **ECDSA P-256 (prime256v1) trên `SHA-256(message_bytes)`** — không đổi so
 với hiện tại, chỉ đổi thứ được băm.
 

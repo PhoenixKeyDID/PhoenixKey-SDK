@@ -137,6 +137,21 @@ Hai vectơ để đối chiếu bộ dựng của bạn:
 | `P:`, `"ab"` | `50 3a 00 00 00 02 61 62` |
 | `P:`, 300 chữ `a` | bắt đầu `50 3a 00 00 01 2c 61 61`, tổng 306 byte |
 
+**Bọc tên mạng trước khi ký.** Gọi `M` là thông điệp dựng theo khuôn trên, hoặc theo khuôn riêng của từng luồng. Byte đưa vào phép ký tuỳ mạng máy chủ đang chạy:
+
+| Mạng | Byte được ký |
+|---|---|
+| `preprod` | `M`, không thêm gì |
+| `preview`, `mainnet` | ASCII `PHOENIXKEY_NET:<mạng>:` rồi tới `M` |
+
+- Bọc đúng một lần, ở lớp ngoài cùng, trước khi băm. `M` đã bắt đầu bằng `PHOENIXKEY_NET:` luôn bị từ chối, kể cả ở Preprod.
+- Tên mạng viết đúng chữ thường, lấy từ cấu hình của ứng dụng, không lấy từ phản hồi máy chủ. Sai mạng thì máy chủ báo cùng mã lỗi với chữ ký sai.
+- SDK: `wrapOffchainMessage(network, M)` (Python: `wrap_offchain_message`). `client.enrollment` tự bọc theo `environment`. `buildDeviceProofMessage`, `buildDeviceClaimMessage` (tham số `network`) và `buildAssetMintChallenge` (trường `network`) trả về byte đã bọc, đừng bọc thêm. Chữ ký cho `guardians` và `org` do ứng dụng dựng thì ứng dụng tự bọc.
+- `PhoenixKeyVerifier` chỉ nhận chữ ký của mạng ở cấu hình `network`. Mọi mặc định đều là `preprod`.
+- **Không bọc:** `tx_body_hash` của giao dịch Cardano, CIP-8, JWS, lời khôi phục v2 trừ lời huỷ, lời nối DID giữa hai mạng, chứng thư vận hành node và lệnh thu hồi nó, `SUPERAPP_PRESENCE_ACTIVATION_BATCH:`, và `intent_signature` của phiên đăng nhập mang `sign_intent`. `signing_message` ở `/sign` thì bọc.
+- `canonical_challenge_hex` và `member_signatures[].challenge_hex` là byte đã bọc: kiểm chữ ký thẳng trên đó.
+- Đúc tài sản ở `mainnet`, `preview`: thông điệp có thêm trường thứ bảy là tên mạng, và thân yêu cầu gửi `network`. SDK làm cả hai khi có `network`.
+
 **Chủ DID ký để tạo DID con** (`POST /identity/{service,agent,device}/create`, trường `owner_signature`). Trường thêm vào mà không gửi thì là `""`:
 
 | Trường hợp | Tiền tố | Các trường |
@@ -205,8 +220,11 @@ Content-Type: application/json
   "nonce": "<1–64 ký tự>"                          // dùng-1-lần theo (owner_did,nonce)
 }
 
-challenge = "PHOENIXKEY_ORG_MINT:" + owner_did + ":" + name + ":" + (registration_number||"") + ":" + nonce
-// UTF-8 thô, phân cách bằng ":" trần, KHÔNG băm ở tầng ứng dụng (băm 0 lần — ECDSA/Ed25519 tự băm bên trong).
+challenge = "PHOENIXKEY_ORG_MINT:" ‖ frame(owner_did) ‖ frame(name) ‖ frame(registration_number||"") ‖ frame(nonce)
+// frame(x) = độ dài UTF-8 của x, 4 byte big-endian, rồi tới các byte đó. Trường vắng vẫn chiếm khung 00 00 00 00.
+// Tiền tố đi ra byte thô, không có khung. Khuôn nối ":" đời cũ bị từ chối.
+// Ngoài Preprod, ký wrapOffchainMessage(network, challenge) thay cho challenge.
+// KHÔNG băm ở tầng ứng dụng (ECDSA/Ed25519 tự băm bên trong).
 // name tiếng Việt giữ nguyên UTF-8, không NFC/NFD, không percent-encode.
 
 200 → { "code":1000, "message":"Org minted",
@@ -234,21 +252,21 @@ Content-Type: application/json
   "nonce": "<1–64 ký tự>"             // dùng-1-lần theo (owner_did,nonce)
 }
 
-challenge = "PHOENIXKEY_ORG_LAMP:" + org_did + ":" + action + ":" + amount_lamp + ":"
-          + resource + ":" + (grantee_did||"") + ":" + (valid_ttl_seconds||"") + ":" + nonce
-// ⚠ amount_lamp đứng TRƯỚC resource — ngược thứ tự khai báo trong thân yêu cầu. Dựng xuôi từ giá trị,
-//   đừng tách ngược chuỗi challenge.
+challenge = "PHOENIXKEY_ORG_LAMP:" ‖ frame(org_did) ‖ frame(action) ‖ frame(amount_lamp) ‖ frame(resource)
+          ‖ frame(grantee_did||"") ‖ frame(valid_ttl_seconds||"") ‖ frame(nonce)
+// frame() như mẫu OrgDID ở trên; valid_ttl_seconds là chuỗi thập phân. Ngoài Preprod cũng bọc tên mạng.
+// ⚠ amount_lamp đứng TRƯỚC resource — ngược thứ tự khai báo trong thân yêu cầu.
 // Server tự tính valid_from_slot = tip hiện tại, valid_until_slot = valid_from_slot + valid_ttl_seconds (≈1 slot/s).
 
 200 → { "code":1000, "message":"LAMP authorization grant issued",
         "result": { "grant_id":"<uuid>", "grantor_did":"<org_did>", "grantee_did":..., "action":"mint:LAMP",
                     "resource":..., "amount_lamp":"26000000000000000", "valid_from_slot":..., "valid_until_slot":...,
                     "nonce":..., "status":"ISSUED", "signer_did":..., "signer_public_key_hex":"<hex>",
-                    "signature":"<hex>", "canonical_challenge":"PHOENIXKEY_ORG_LAMP:...", "revocable":true } }
+                    "signature":"<hex>", "canonical_challenge_hex":"50484f45...", "revocable":true } }
 403 chữ ký sai / signer không phải controller · 404 org_did không tồn tại · 409 nonce đã dùng · 409 org không single-owner (m-of-n chưa hỗ trợ) · 400 valid_until_slot đã quá hạn
 ```
 
-`dist_treasury` xác minh Grant bằng cách re-verify `signature` trên `canonical_challenge` với `signer_public_key_hex` (controller HIỆN-TẠI của `grantor_did`) + còn hạn + chưa thu-hồi. `amount_lamp` là CHUỖI oildrop — parse bằng `BigInt`.
+`dist_treasury` xác minh Grant bằng cách re-verify `signature` trên các byte giải từ `canonical_challenge_hex` (đã gồm tên mạng, không bọc lần nữa) với `signer_public_key_hex` (controller HIỆN-TẠI của `grantor_did`) + còn hạn + chưa thu-hồi. `amount_lamp` là CHUỖI oildrop — parse bằng `BigInt`.
 
 **Grant là năng lực dạng bearer.** Cất Enclave/Keychain, KHÔNG AsyncStorage.
 
@@ -257,11 +275,11 @@ challenge = "PHOENIXKEY_ORG_LAMP:" + org_did + ":" + action + ":" + amount_lamp 
 > Bản trước viết: *"luôn đặt `grantee_did` = DID của operator `dist_treasury`. Đặt rồi thì lộ Grant không còn tự động thành mất tiền."* **Sai.** Đặt `grantee_did` hiện KHÔNG đổi gì về mức rủi ro, vì không có chỗ nào kiểm nó:
 >
 > - **On-chain: không kiểm, và không kiểm được.** `dist_treasury` nhận đúng MỘT tham số `authority` (pkh) và toàn bộ thân spend là một dòng — `list.has(self.extra_signatories, authority)`. Nó không đọc datum, không đọc redeemer, và **không bao giờ nhìn thấy `grantee_did`**. Ai giữ khoá `authority` thì rút được, có Grant hay không, `grantee_did` điền hay để trống.
-> - **Backend: cũng không kiểm.** `granteeDid` được kiểm ĐỊNH DẠNG lúc phát (`OrgLampGrantRequest.granteeDid`), vào `canonical_challenge` ở vị trí thứ sáu (`OrgServiceImpl.buildLampGrantChallenge`), và lưu vào `OrgLampGrant.granteeDid` (cả ba ở `PhoenixKey-Database` `5a587312`; số dòng bản trước đã trôi nên đổi sang tên hàm). Không có bên nào ĐỌC nó ra để so: phía tiêu đã có (`OrgServiceImpl.consumeLampGrant`) nhưng nó xác thực bằng chữ ký của khoá `dist_treasury` trên `PHOENIXKEY_ORG_LAMP_CONSUME:<grantId>:<txHash>:<nonce>`, không so với `grantee_did`; chỉ phần dựng bản tóm tắt cho `listLampGrants` đọc trường này ra để trả lại.
+> - **Backend: cũng không kiểm.** `granteeDid` được kiểm ĐỊNH DẠNG lúc phát (`OrgLampGrantRequest.granteeDid`), vào chuỗi byte đã ký ở vị trí thứ sáu (`OrgServiceImpl.buildLampGrantChallenge`), và lưu vào `OrgLampGrant.granteeDid` (cả ba ở `PhoenixKey-Database` `5a587312`; số dòng bản trước đã trôi nên đổi sang tên hàm). Không có bên nào ĐỌC nó ra để so: phía tiêu đã có (`OrgServiceImpl.consumeLampGrant`) nhưng nó xác thực bằng chữ ký của khoá `dist_treasury` trên `PHOENIXKEY_ORG_LAMP_CONSUME:<grantId>:<txHash>:<nonce>`, không so với `grantee_did`; chỉ phần dựng bản tóm tắt cho `listLampGrants` đọc trường này ra để trả lại.
 >
 > ⟹ **`grantee_did` hôm nay là một trường ghi-vào-sổ, không phải một cổng.** Nó ràng buộc chữ ký (đổi giá trị là đổi challenge là hỏng chữ ký), nhưng nó không ràng buộc **ai tiêu được**.
 >
-> **Vẫn nên điền**, vì hai lý do thật: (a) nó vào `canonical_challenge` nên nó ghi lại **ý định** của bên phát, dùng được cho đối soát và cho phía tiêu sau này; (b) khi phía tiêu bắt đầu kiểm trường này, Grant đã phát mà bỏ trống thì không hồi tố siết được. Nhưng **đừng coi việc điền là một biện pháp giảm hại đang có hiệu lực** — biện pháp duy nhất đang có hiệu lực là cất kỹ.
+> **Vẫn nên điền**, vì hai lý do thật: (a) nó vào chuỗi byte đã ký nên nó ghi lại **ý định** của bên phát, dùng được cho đối soát và cho phía tiêu sau này; (b) khi phía tiêu bắt đầu kiểm trường này, Grant đã phát mà bỏ trống thì không hồi tố siết được. Nhưng **đừng coi việc điền là một biện pháp giảm hại đang có hiệu lực** — biện pháp duy nhất đang có hiệu lực là cất kỹ.
 >
 > Để trống hợp lệ đúng một ca: lúc phát chưa biết operator là DID nào. Đó là **ngoại lệ có điều kiện**, không phải "tuỳ chọn".
 

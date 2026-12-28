@@ -2,6 +2,20 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
+## Unreleased
+
+### Thêm
+
+- Tên mạng trong thông điệp ký ngoài chuỗi. Ở `mainnet` và `preview`, byte được ký là `PHOENIXKEY_NET:<mạng>:` rồi tới thông điệp; ở `preprod` byte giữ nguyên. Hàm dùng chung: `wrapOffchainMessage` (TypeScript, có ở cả hai lối vào) và `wrap_offchain_message` (Python). Tên mạng lạ ra lỗi `offchain_network_unknown`; thông điệp đã mang tiền tố ra `offchain_already_wrapped`.
+- `PhoenixKeyVerifier` nhận `network` (TypeScript và Python), mặc định `preprod`. Chữ ký của mạng khác bị từ chối.
+- `DeviceEnrollmentModule`, `buildDeviceProofMessage`, `buildDeviceClaimMessage` nhận tham số `network`, mặc định `preprod`. Lệnh `phoenixkey device` có `--network`.
+- `buildAssetMintChallenge` và `createAsset` nhận `network`: ngoài Preprod, tên mạng là trường thứ bảy của thông điệp và được gửi trong thân yêu cầu.
+- `environment` nhận thêm `"preview"`.
+
+### Sửa
+
+- `environment` mặc định là `"preprod"`, trước đây là `"mainnet"`. Trước bản này giá trị đó chưa ảnh hưởng gì; nay `client.enrollment` ký theo nó. Ứng dụng đang gọi máy chủ Preprod mà ghi `environment: "mainnet"`, như mẫu cũ trong `README.md`, phải đổi thành `"preprod"`, nếu không lời xin ghép thiết bị bị từ chối.
+
 ## 0.13.0 — 2026-12-27
 
 ### Sửa

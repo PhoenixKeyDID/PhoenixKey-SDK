@@ -69,6 +69,18 @@ server returns for that exact (DID, key), and the lookup is refused when:
 * the server answers 404 for the key (`resolve_failed: ...404`). It never falls back to
   the newest key.
 
+## Networks
+
+Off Preprod, signed bytes start with `PHOENIXKEY_NET:<network>:`. A verifier accepts the
+signatures of one network, `preprod` unless you say otherwise:
+
+```python
+verifier = PhoenixKeyVerifier("https://<mainnet api>/api/v1", network="mainnet")
+```
+
+A signature made for another network is `signature_invalid`. To check other PhoenixKey
+messages yourself, use `wrap_offchain_message(network, message)`.
+
 ## Verify a login proof
 
 ```python
