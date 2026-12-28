@@ -65,7 +65,34 @@ export type LoginSessionInit = {
   challenge: string;
   expires_at: number;
   temp_token: string;
+  /** Miền máy chủ chứng thực từ `Origin`; `null` khi phiên không ràng miền. */
+  domain?: string | null;
+  /** Cách giao thẻ, chỉ có khi lời gọi `init` đã gửi `delivery`. */
+  delivery?: SessionDelivery;
 };
+
+/**
+ * Cách giao thẻ của một phiên đăng nhập.
+ *
+ * - `"qr"`: thẻ ra ở `stream`/`status` (mặc định).
+ * - `"same_device"`: thẻ chỉ ra ở `AuthModule.completeSession`, đổi bằng mã 6 chữ số ứng dụng hiện.
+ */
+export type SessionDelivery = "qr" | "same_device";
+
+/** Kết quả của `POST /auth/session/{id}/complete`. */
+export type SessionCompletion =
+  | {
+      session_id: string;
+      status: "approved";
+      user_did: string;
+      /** Có ở trang của PhoenixKey. Trang ngoài nhận `app_token` thay cho nó. */
+      session_token?: string;
+      linked_device_token?: string;
+      /** Có ở trang ngoài đã có ServiceDID. */
+      app_token?: string;
+    }
+  /** Thẻ đã giao ở một lượt gọi khác: người dùng phải bắt đầu lại nếu trang không giữ được thẻ. */
+  | { session_id: string; status: "consumed" };
 
 /**
  * Returned by GET /auth/session/{id}/status + emitted via SSE event "approved".
@@ -75,13 +102,25 @@ export type LoginSessionInit = {
  */
 export type LoginSessionStatus = {
   session_id: string;
-  status: "pending" | "approved" | "rejected" | "expired";
+  /**
+   * `awaiting_completion`: phiên `same_device` đã được duyệt, đang chờ mã; không kèm thẻ.
+   * `consumed`: thẻ đã giao một lần rồi; không kèm thẻ.
+   */
+  status:
+    | "pending"
+    | "approved"
+    | "rejected"
+    | "expired"
+    | "awaiting_completion"
+    | "consumed";
   /** Long-lived session token (24h). Có khi status="approved". */
   session_token?: string;
   /** 30-day token cho push-to-device flow lần sau. */
   linked_device_token?: string;
   /** User's DID: `did:phoenix:<genesis>:<hash>` (see method.md §2). */
   user_did?: string;
+  /** Thẻ app 15 phút, thay cho `session_token` khi trang là trang ngoài. */
+  app_token?: string;
 };
 
 /**

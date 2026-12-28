@@ -159,6 +159,7 @@ export class PhoenixKeyClient {
       this.config.sseBaseUrl,
       this.config.domain,
       boundSession.getLinkedDevice,
+      this.config.appId,
     );
 
     this.signRequest = new SignRequestModule(

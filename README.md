@@ -294,6 +294,54 @@ if (phoenix.session.hasLinkedDevice()) {
 }
 ```
 
+### Page and app on the same phone
+
+Nobody can scan a QR code shown on the phone they are holding. Offer a button that opens the app instead.
+After approving, the app shows a 6-digit code and opens `https://<your domain>/login/complete`, which trades
+that code for the tokens. Browser only; the server must support `delivery: "same_device"`.
+
+```ts
+// Login page
+try {
+  const { appLink } = await phoenix.auth.startSameDevice({
+    // Aladin app; its iPhone and Android builds register different schemes.
+    scheme: isIPhone ? "vn.aladinapp" : "com.aladincontract.company",
+    context: "/orders",        // returned to you unchanged when sign-in completes
+  });
+  openAppButton.href = appLink; // must be tapped: iOS does not open apps from a script
+} catch (e) {
+  if (e instanceof PhoenixKeyError && e.code === "same_device_unsupported") showQr();
+  else throw e;
+}
+```
+
+```ts
+// https://<your domain>/login/complete
+import { takeSameDeviceCompletion } from "@phoenixkeydid/phoenixkey-sdk";
+
+const back = takeSameDeviceCompletion(); // reads #sid=…&code=… and removes it from the address bar
+if (!back) return showLoginAgain();
+
+try {
+  const done = await phoenix.auth.completeSameDevice(back);
+  if (done.status === "consumed") return showLoginAgain(); // tokens were already handed out once
+  // A site outside PhoenixKey gets `app_token`: send it to your server and verify it there.
+  await signInOnMyServer(done.app_token);
+  router.push(done.context);
+} catch (e) {
+  if (!(e instanceof PhoenixKeyError)) throw e;
+  if (e.code === "same_device_not_started_here") showOpenTheBrowserYouStartedIn();
+  else if (e.code === "completion_code_invalid") showCodeInput(); // 5 wrong codes end the session
+  else showLoginAgain(e.message);
+}
+```
+
+`same_device_not_started_here` is a normal outcome: the app opens the page in the phone's default browser,
+which may not be the one the person started in. Give the page they started on an input for the 6 digits and
+call `completeSameDevice({ sid: init.session_id, code })` there. The code lasts 120 seconds.
+
+A site outside PhoenixKey needs a ServiceDID; without one the call fails with `service_did_missing`.
+
 ### Session storage is scoped per `appId` (v0.6.1+)
 
 `localStorage` is per **origin**, not per app. Before v0.6.1 the SDK wrote three

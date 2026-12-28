@@ -43,6 +43,8 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   // phong bì DID Resolution ba phần — xem `ResolverModule.resolve`.
   1305: "not_acceptable",
   1308: "session_role_claim_missing",
+  // Trang ngoài chưa có ServiceDID nên không cấp được `app_token`.
+  1318: "service_did_missing",
   // 133x — đổi thẻ phiên lấy thẻ app (POST /auth/token/exchange)
   1330: "service_did_not_found",
   1331: "redirect_uri_mismatch",
@@ -69,6 +71,13 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   // Phiên do trình duyệt mở: thiếu cookie / cookie của trình duyệt khác.
   1416: "session_browser_binding_missing",
   1417: "session_browser_binding_mismatch",
+  1418: "sign_intent_invalid",
+  // 145x — đăng nhập khi trang và ứng dụng ở cùng một máy (`delivery: "same_device"`)
+  1450: "session_delivery_invalid",
+  1451: "completion_not_available",
+  1452: "completion_code_invalid",
+  1453: "completion_attempts_exceeded",
+  1454: "completion_code_expired",
   2001: "user_not_found",
   2002: "user_did_not_found",
   2003: "user_did_already_exists",

@@ -9,6 +9,8 @@
  * 4. `getStatus()`        — GET /auth/session/{id}/status (fallback)
  * 5. `pushLinkedDevice()` — POST /auth/session/push (skip QR khi đã linked device)
  *
+ * Trang và ứng dụng ở cùng một điện thoại: `startSameDevice()` rồi `completeSameDevice()`.
+ *
  * Và một bước RIÊNG, sau khi đã đăng nhập:
  *
  * 6. `exchange()`         — POST /auth/token/exchange: đổi thẻ phiên rộng lấy
@@ -20,10 +22,20 @@
 import { createFetcher, FetchOptions } from "./fetcher";
 import { ResilientSSE, SseOptions } from "./sse";
 import {
+  buildAppLoginLink,
+  COMPLETION_CODE_PATTERN,
+  forgetPending,
+  readPending,
+  rememberPending,
+  SameDeviceCompletion,
+} from "./sameDevice";
+import {
   LoginSessionInit,
   LoginSessionStatus,
   PhoenixKeyError,
   QrPayload,
+  SessionCompletion,
+  SessionDelivery,
   SseHandlers,
   LinkedDevice,
   TokenExchangeParams,
@@ -78,6 +90,7 @@ export class AuthModule {
     sseBaseUrl: string,
     domain: string,
     private readonly _getLinkedDevice: () => LinkedDevice | null,
+    private readonly appId?: string,
   ) {
     this.fetch = createFetcher(baseUrl);
     this.sseBaseUrl = sseBaseUrl;
@@ -113,7 +126,10 @@ export class AuthModule {
    *
    * @param opts.origin  `https://host[:port]`, không path/query/fragment
    *                     (`http://` chỉ nên dùng cho localhost khi phát triển).
+   * @param opts.delivery `"same_device"` khi trang và ứng dụng ở cùng một máy. Thường dùng
+   *                     {@link startSameDevice} thay vì tự truyền. Chỉ gọi được từ trình duyệt.
    * @throws Error khi `origin` sai dạng (không đi mạng).
+   * @throws PhoenixKeyError `same_device_unsupported` khi máy chủ không nhận kiểu giao này.
    *
    * @example
    * ```ts
@@ -126,16 +142,161 @@ export class AuthModule {
    * renderQR(qrPayload);  // dùng `qrcode` library hoặc tương đương
    * ```
    */
-  async initSession(opts?: { origin?: string }): Promise<LoginSessionInit> {
+  async initSession(opts?: {
+    origin?: string;
+    delivery?: SessionDelivery;
+  }): Promise<LoginSessionInit> {
     const origin = opts?.origin;
     if (origin !== undefined) assertOrigin(origin);
     const sendOrigin = origin !== undefined && typeof window === "undefined";
-    return this.fetch<LoginSessionInit>("/auth/session/init", {
+    const delivery = opts?.delivery;
+    const init = await this.fetch<LoginSessionInit>("/auth/session/init", {
       method: "POST",
+      ...(delivery !== undefined ? { body: JSON.stringify({ delivery }) } : {}),
       // `init` đặt cookie ràng phiên với trình duyệt; `status` và `stream` phải gửi lại nó (thiếu ⟹ 1416).
       credentials: "include",
       ...(sendOrigin ? { headers: { Origin: origin } } : {}),
+    }).catch((e: unknown) => {
+      // Máy chủ chưa biết trường `delivery` trả 1418 cho thân có trường lạ.
+      if (delivery === "same_device" && e instanceof PhoenixKeyError && e.rawCode === 1418) {
+        throw sameDeviceUnsupported(e);
+      }
+      throw e;
     });
+    // Không nhắc lại `delivery` nghĩa là phiên này sẽ giao thẻ mà không hỏi mã.
+    if (delivery === "same_device" && init?.delivery !== "same_device") {
+      throw sameDeviceUnsupported();
+    }
+    return init;
+  }
+
+  /**
+   * Đăng nhập khi trang và ứng dụng PhoenixKey ở cùng một điện thoại: mở phiên, cất `temp_token` cho trang
+   * hoàn tất, trả link mở ứng dụng.
+   *
+   * Sau khi duyệt, ứng dụng mở `https://<miền>/login/complete#sid=…&code=…`; trang đó gọi
+   * {@link completeSameDevice}.
+   *
+   * @param opts.scheme  scheme của ứng dụng, không có `://`.
+   * @param opts.context chuỗi trang muốn nhận lại lúc hoàn tất, vd đường dẫn quay về. SDK trả nguyên vẹn,
+   *                     không kiểm nội dung.
+   *
+   * @example
+   * ```ts
+   * const { appLink } = await client.auth.startSameDevice({ scheme: "vn.aladinapp", context: "/orders" });
+   * openAppButton.href = appLink;   // người dùng bấm; iOS chặn mở ứng dụng không do người dùng bấm
+   * ```
+   */
+  async startSameDevice(opts: {
+    scheme: string;
+    context?: string;
+  }): Promise<{ init: LoginSessionInit; appLink: string }> {
+    const init = await this.initSession({ delivery: "same_device" });
+    const appLink = buildAppLoginLink(
+      this.buildQrPayload(init, init.domain ?? undefined),
+      opts.scheme,
+    );
+    rememberPending(
+      init.session_id,
+      { tempToken: init.temp_token, context: opts.context ?? "" },
+      this.appId,
+    );
+    return { init, appLink };
+  }
+
+  /**
+   * Trang hoàn tất: đổi mã 6 chữ số lấy thẻ, bằng `temp_token` mà {@link startSameDevice} đã cất ở chính
+   * trình duyệt này.
+   *
+   * Lỗi cần phân biệt (`PhoenixKeyError.code`):
+   * - `completion_code_malformed` — chưa đủ 6 chữ số; chưa gửi đi, chưa mất lượt nào.
+   * - `completion_code_invalid` — mã sai, còn lượt: cho nhập lại.
+   * - `completion_attempts_exceeded`, `completion_code_expired`, `session_not_found` — bắt đầu lại.
+   * - `same_device_not_started_here` — trình duyệt này không mở phiên đó. Thường gặp khi ứng dụng mở trang
+   *   ở trình duyệt mặc định còn người dùng bắt đầu ở trình duyệt khác: mời họ quay lại trình duyệt kia và
+   *   nhập mã bằng tay.
+   * - `service_did_missing` — trang ngoài chưa có ServiceDID.
+   *
+   * @example
+   * ```ts
+   * const back = takeSameDeviceCompletion();   // đọc rồi gỡ mã khỏi thanh địa chỉ
+   * if (back) {
+   *   const done = await client.auth.completeSameDevice(back);
+   *   if (done.status === "approved") signIn(done);
+   * }
+   * ```
+   */
+  async completeSameDevice(
+    params: SameDeviceCompletion,
+  ): Promise<SessionCompletion & { context: string }> {
+    const { sid, code } = params;
+    const pending = readPending(sid, this.appId);
+    if (!pending) {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "same_device_not_started_here",
+        message: "This browser did not start that sign-in",
+      });
+    }
+    const complete = () => this.completeSession(sid, pending.tempToken, code);
+    try {
+      const result = await complete().catch(async (e: unknown) => {
+        // 1301 cũng ra trong khoảnh khắc máy chủ đang ghi lượt duyệt: hỏi lại một lần rồi mới kết luận.
+        if (!(e instanceof PhoenixKeyError) || e.rawCode !== 1301) throw e;
+        const now = await this.getStatus(sid, pending.tempToken);
+        if (now.status !== "awaiting_completion") throw e;
+        return complete();
+      });
+      forgetPending(sid, this.appId);
+      return { ...result, context: pending.context };
+    } catch (e) {
+      // Hai mã này kèm việc máy chủ huỷ phiên; các lỗi khác còn thử lại được nên giữ thẻ tạm.
+      if (e instanceof PhoenixKeyError && (e.rawCode === 1453 || e.rawCode === 1454)) {
+        forgetPending(sid, this.appId);
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * POST /auth/session/{id}/complete — cửa duy nhất giao thẻ của phiên `same_device`.
+   *
+   * Dùng trực tiếp khi trang tự giữ `temp_token`; còn lại dùng {@link completeSameDevice}. Mã sai khuôn bị
+   * chặn trước khi gửi, vì máy chủ tính nó là một trong năm lượt nhập.
+   */
+  async completeSession(
+    sessionId: string,
+    tempToken: string,
+    code: string,
+  ): Promise<SessionCompletion> {
+    if (!COMPLETION_CODE_PATTERN.test(code)) {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "completion_code_malformed",
+        message: "The completion code must be 6 digits",
+      });
+    }
+    const res = await this.fetch<SessionCompletion>(
+      `/auth/session/${encodeURIComponent(sessionId)}/complete`,
+      {
+        method: "POST",
+        credentials: "include",
+        bearerToken: tempToken,
+        body: JSON.stringify({ completion_code: code }),
+      } as FetchOptions,
+    );
+    const usable =
+      res?.session_id === sessionId &&
+      (res.status === "consumed" ||
+        (res.status === "approved" && !!res.user_did && !!(res.session_token || res.app_token)));
+    if (!usable) {
+      throw new PhoenixKeyError({
+        status: 200,
+        code: "invalid_completion_response",
+        message: "The server's completion response does not match the sign-in",
+      });
+    }
+    return res;
   }
 
   /**
@@ -408,6 +569,16 @@ export class AuthModule {
       expiresIn: expiresAt - now,
     };
   }
+}
+
+function sameDeviceUnsupported(cause?: PhoenixKeyError): PhoenixKeyError {
+  return new PhoenixKeyError({
+    status: cause?.status ?? 200,
+    rawCode: cause?.rawCode,
+    code: "same_device_unsupported",
+    message: "This server does not support same-device sign-in; show the QR code instead",
+    details: cause?.details,
+  });
 }
 
 /**
