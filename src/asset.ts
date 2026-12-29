@@ -20,6 +20,7 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { createFetcher, FetchOptions } from "./fetcher";
 import { canonicalMessage } from "./internal/canonicalMessage";
+import { assertCardanoNetwork, wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
 import { PhoenixKeyError } from "./types";
 
 // ─── Canonical challenge ──────────────────────────────────────────────────────
@@ -94,6 +95,14 @@ export type AssetMintChallengeInput = {
   locationProof?: string | null;
   /** Nonce chống phát lại — server tiêu thụ một lần cho mỗi `(ownerDid, nonce)`. */
   nonce: string;
+  /**
+   * Network of the server that mints. Default `"preprod"`, whose bytes are
+   * unchanged. `"mainnet"` and `"preview"` sign the network as a seventh field
+   * and inside the outer `PHOENIXKEY_NET:<network>:` prefix; pass the same value
+   * to {@link AssetModule.createAsset}. A mainnet server refuses a signature
+   * made without it (`owner_signature_invalid`).
+   */
+  network?: CardanoNetwork;
 };
 
 /**
@@ -102,6 +111,8 @@ export type AssetMintChallengeInput = {
  * Thứ tự field cố định: `ownerDid`, `physicalIdHash`, `assetClass`,
  * cờ-hiện-diện-`locationProof`, `locationProof`, `nonce` — mỗi field đóng khung
  * bằng 4 byte độ dài big-endian, đặt sau prefix {@link ASSET_MINT_PREFIX}.
+ *
+ * The result is already bound to `input.network`: sign it as it is.
  *
  * Trả `Uint8Array` chứ không phải string: đóng khung theo độ dài là chuyện
  * **byte** (độ dài đếm byte UTF-8, không đếm ký tự), và khoá ký nhận byte.
@@ -143,14 +154,17 @@ export function buildAssetMintChallenge(input: AssetMintChallengeInput): Uint8Ar
 
   // `undefined` và `null` đều là VẮNG; `""` là CÓ MẶT với giá trị rỗng.
   const absent = lp == null;
-  return canonicalMessage(ASSET_MINT_PREFIX, [
+  const network = input.network ?? "preprod";
+  const message = canonicalMessage(ASSET_MINT_PREFIX, [
     input.ownerDid,
     input.physicalIdHash,
     input.assetClass,
     absent ? LOCATION_ABSENT : LOCATION_PRESENT,
     absent ? "" : lp,
     input.nonce,
+    ...(network === "preprod" ? [] : [network]),
   ]);
+  return wrapOffchainMessage(network, message);
 }
 
 // ─── Cam kết on-chain ─────────────────────────────────────────────────────────
@@ -408,7 +422,9 @@ export class AssetModule {
   constructor(
     private readonly baseUrl: string,
     private readonly _getSessionToken: () => string | null,
+    private readonly cardanoNetwork: CardanoNetwork = "preprod",
   ) {
+    assertCardanoNetwork(cardanoNetwork);
     this.fetch = createFetcher(baseUrl);
   }
 
@@ -434,6 +450,9 @@ export class AssetModule {
    * `physical_id_already_claimed` (409) — ràng buộc UNIQUE dưới DB quyết định,
    * không có khe hở đua.
    *
+   * `request.network` bỏ trống thì dùng mạng của client (`environment`). Khác mạng
+   * của client thì ném `asset_network_mismatch` ngay, không gửi đi.
+   *
    * @throws PhoenixKeyError với `code` trong {@link ASSET_ERROR_CODES}, hoặc mã
    *   chung của fetcher (`timeout`, `network_error`, `http_<status>`).
    */
@@ -445,7 +464,15 @@ export class AssetModule {
 
     // Dựng thách thức để kiểm đầu vào ngay tại chỗ gọi: `assetClass` ngoài tập
     // và `locationProof` quá dài ném lỗi ở đây thay vì đi một vòng mạng.
-    buildAssetMintChallenge(request);
+    const network = request.network ?? this.cardanoNetwork;
+    if (network !== this.cardanoNetwork) {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "asset_network_mismatch",
+        message: `createAsset: request.network is "${network}" but the client is configured for "${this.cardanoNetwork}"`,
+      });
+    }
+    buildAssetMintChallenge({ ...request, network });
 
     const body: Record<string, string> = {
       owner_did: request.ownerDid,
@@ -458,6 +485,9 @@ export class AssetModule {
     // đọc khoá thiếu thành `null`, đúng nhánh cờ "0" của challenge.
     if (request.locationProof != null) {
       body.location_proof = request.locationProof;
+    }
+    if (network !== "preprod") {
+      body.network = network;
     }
 
     try {

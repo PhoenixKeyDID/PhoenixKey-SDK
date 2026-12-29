@@ -227,7 +227,7 @@ export const phoenix = new PhoenixKeyClient({
   appId: "orilife-web-v1", // unique within Aladin ecosystem
   appName: "OriLife", // shown in mobile approval screen
   domain: "orilife.com", // bound into auth challenge — anti-phishing
-  environment: "mainnet", // or "preprod"
+  environment: "preprod", // network your API serves: "preprod", "preview" or "mainnet"
 });
 ```
 
@@ -443,7 +443,8 @@ Verify signatures locally — no PhoenixKey server roundtrip per request.
 ```ts
 import { PhoenixKeyVerifier } from "@phoenixkeydid/phoenixkey-sdk/verifier";
 
-const verifier = new PhoenixKeyVerifier();
+const verifier = new PhoenixKeyVerifier({ network: "preprod" }); // the only network whose signatures pass
+// With your own `phoenixkeyApiUrl`, `network` is required: the constructor throws without it.
 
 // In your route handler
 app.post("/orilife/transfer", async (req, res) => {
@@ -479,7 +480,8 @@ if (r.valid) {
 The legacy `challenge:domain:timestamp` form is refused (`valid: false`) because it is not
 injective, so one signature can verify at two relying parties. If some signers have not moved
 yet, opt in explicitly with `new PhoenixKeyVerifier({ acceptLegacyEnvelope: true })` and log
-`r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`).
+`r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`). This works
+on Preprod only; with another `network` the constructor throws `legacy_envelope_preprod_only`.
 
 A protocol that puts a signature purpose or a key algorithm in its signed bytes uses the fixed
 numbers in [`signature-codes.md`](./signature-codes.md). `PhoenixKeyVerifier` does not apply
@@ -761,6 +763,7 @@ Your phone key is never copied to the machine, and you can revoke the machine wi
 | `--owner <did>` | The only owner to accept. Without it, the command asks at the terminal; with no terminal it stops. |
 | `--class <name>` | What the machine is: `a-z`, `0-9`, `_` (default `server`). |
 | `--key-file <path>` | Where the key lives. In a container, put it on a volume, or every start is a new machine. |
+| `--network <name>` | Network the API serves: `preprod` (default), `preview`, `mainnet`. |
 | `--json` | Result as one line of JSON on standard output. |
 
 `phoenixkey device status` tells whether the machine is still accepted. Exit codes: `0` active, `1` error, `2` wrong usage, `3` not enrolled, refused, expired or revoked.

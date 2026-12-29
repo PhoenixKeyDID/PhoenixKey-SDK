@@ -31,6 +31,9 @@
  * ý không dựng chuỗi này: khoá nằm trong Enclave, và một bản dựng lệch phiên
  * bản trong thư viện khách sẽ làm cả luồng chết câm mà không ai biết vì sao.
  *
+ * Signed bytes are network-bound: off Preprod, sign `wrapOffchainMessage(network, message)`,
+ * not the bare canonical message.
+ *
  * ## Grant LAMP: đây là giấy uỷ quyền, KHÔNG phải lượt đúc tiền
  *
  * `issueLampGrant()` không đúc LAMP và không nộp giao dịch nào lên Cardano.
@@ -184,6 +187,7 @@ export type OrgLampGrant = {
   signer_did: string;
   signer_public_key_hex: string;
   signature: string;
+  /** Bytes as signed, network prefix included: check `signature` over them directly, do not wrap again. */
   canonical_challenge_hex: string;
   revocable: boolean;
 };

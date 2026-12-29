@@ -27,6 +27,9 @@
  *    phải mốc riêng của guardian. Lấy qua `GET /identity/{did}/op-seq`. Nhỏ
  *    hơn hoặc bằng mốc hiện tại → 409 `op_seq_replay`.
  *
+ * Signed bytes are network-bound: off Preprod, sign `wrapOffchainMessage(network, message)`,
+ * not the bare canonical message.
+ *
  * SDK **không** dựng chuỗi ký hộ: khoá nằm trong Enclave/ví của người dùng,
  * và khuôn canonical là hợp đồng dây do máy chủ chốt. Bên tích hợp dựng
  * challenge rồi ký, giống mọi luồng ký khác trong thư viện này.

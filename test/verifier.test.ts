@@ -48,7 +48,7 @@ describe("PhoenixKeyVerifier — khuôn phong bì cũ (acceptLegacyEnvelope)", (
     const { pubHex, legacyReq } = signedProof();
     mockPubkeyResponse(ACTIVE(pubHex));
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     const r = await v.verifyAuthProof(legacyReq);
     expect(r.valid).toBe(false);
     expect(r.envelope).toBeUndefined();
@@ -58,7 +58,7 @@ describe("PhoenixKeyVerifier — khuôn phong bì cũ (acceptLegacyEnvelope)", (
     const { pubHex, legacyReq } = signedProof();
     mockPubkeyResponse(ACTIVE(pubHex));
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, acceptLegacyEnvelope: false });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod", acceptLegacyEnvelope: false });
     await expect(v.verifyAuthProof(legacyReq)).resolves.toMatchObject({ valid: false });
   });
 
@@ -66,7 +66,7 @@ describe("PhoenixKeyVerifier — khuôn phong bì cũ (acceptLegacyEnvelope)", (
     const { pubHex, legacyReq } = signedProof();
     mockPubkeyResponse(ACTIVE(pubHex));
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, acceptLegacyEnvelope: true });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod", acceptLegacyEnvelope: true });
     await expect(v.verifyAuthProof(legacyReq)).resolves.toMatchObject({ valid: true, envelope: "legacy" });
   });
 
@@ -74,7 +74,7 @@ describe("PhoenixKeyVerifier — khuôn phong bì cũ (acceptLegacyEnvelope)", (
     const { pubHex, req } = signedProof();
     mockPubkeyResponse(ACTIVE(pubHex));
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     await expect(v.verifyAuthProof(req)).resolves.toMatchObject({ valid: true, envelope: "v1" });
   });
 });
@@ -84,7 +84,7 @@ describe("PhoenixKeyVerifier — trạng thái khoá", () => {
     const { pubHex, req } = signedProof();
     mockPubkeyResponse({ public_key_hex: pubHex, key_role: "owner", status: "active", revoked_at: null });
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     await expect(v.verifyAuthProof(req)).resolves.toMatchObject({ valid: true, user_did: DID });
   });
 
@@ -97,7 +97,7 @@ describe("PhoenixKeyVerifier — trạng thái khoá", () => {
       revoked_at: "2026-08-01T00:00:00Z",
     });
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     const out = await v.verifyAuthProof(req);
     expect(out.valid).toBe(false);
     expect(out.reason).toBe("key_revoked: 2026-08-01T00:00:00Z");
@@ -107,7 +107,7 @@ describe("PhoenixKeyVerifier — trạng thái khoá", () => {
     const { pubHex, req } = signedProof();
     mockPubkeyResponse({ public_key_hex: pubHex, key_role: "owner" });
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     const out = await v.verifyAuthProof(req);
     expect(out.valid).toBe(false);
     expect(out.reason).toBe("key_revoked");
@@ -124,7 +124,7 @@ describe("PhoenixKeyVerifier — resolvePubkey / resolveKey", () => {
       revoked_at: "2026-08-01T00:00:00Z",
     });
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     await expect(v.resolvePubkey(DID)).rejects.toBeInstanceOf(PhoenixKeyError);
     await expect(v.resolvePubkey(DID)).rejects.toMatchObject({ code: "key_revoked" });
   });
@@ -138,7 +138,7 @@ describe("PhoenixKeyVerifier — resolvePubkey / resolveKey", () => {
       revoked_at: "2026-08-01T00:00:00Z",
     });
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     await expect(v.resolveKey(DID)).resolves.toMatchObject({
       public_key_hex: pubHex,
       status: "revoked",
@@ -150,7 +150,7 @@ describe("PhoenixKeyVerifier — resolvePubkey / resolveKey", () => {
     const { pubHex, req } = signedProof();
     const spy = mockPubkeyResponse({ public_key_hex: pubHex, key_role: "owner", status: "active" });
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, cacheTtlMs: 0 });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod", cacheTtlMs: 0 });
     await v.verifyAuthProof(req);
     await v.verifyAuthProof(req);
     expect(spy).toHaveBeenCalledTimes(2);
@@ -185,7 +185,7 @@ describe("PhoenixKeyVerifier — cửa sổ đệm sau khi xoay khoá (Issue #11
     const replacement = signedProof();
     twoKeyServer(stolen.pubHex, replacement.pubHex);
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     // Trước khi xoay: chữ ký của khoá cũ hợp lệ.
     await expect(v.verifyAuthProof(stolen.req)).resolves.toMatchObject({ valid: true });
@@ -199,7 +199,7 @@ describe("PhoenixKeyVerifier — cửa sổ đệm sau khi xoay khoá (Issue #11
     const replacement = signedProof();
     twoKeyServer(stolen.pubHex, replacement.pubHex);
 
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, cacheTtlMs: 60_000 });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod", cacheTtlMs: 60_000 });
 
     await expect(v.verifyAuthProof(stolen.req)).resolves.toMatchObject({ valid: true });
     // Vẫn hợp lệ: mục đệm được nạp lúc khoá còn active và chưa hết hạn.
