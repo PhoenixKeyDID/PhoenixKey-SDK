@@ -11,6 +11,8 @@ export { PhoenixKeyClient } from "./client";
 
 // Modules (typing re-export — accessible via client.<module>)
 export { AuthModule } from "./auth";
+export { takeSameDeviceCompletion } from "./sameDevice";
+export type { SameDeviceCompletion } from "./sameDevice";
 export { SignRequestModule } from "./signRequest";
 export type { SignSseData } from "./signRequest";
 export { IdentityModule } from "./identity";
@@ -185,6 +187,8 @@ export type {
   // Auth
   LoginSessionInit,
   LoginSessionStatus,
+  SessionCompletion,
+  SessionDelivery,
   QrPayload,
   // SSO — đổi thẻ phiên lấy thẻ app (POST /auth/token/exchange)
   TokenExchangeParams,
