@@ -15,8 +15,15 @@
 import { PhoenixKeyError } from "./types";
 
 const PENDING_PREFIX = "phoenix_same_device";
+const PROBE_KEY = "phoenix_same_device_probe";
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const FUTURE_SLACK_MS = 5 * 60 * 1000;
+
+/**
+ * Scheme mà trình duyệt tự xử lý: link dựng từ chúng chạy mã trong trang hoặc mở một địa chỉ web, không mở
+ * ứng dụng nào.
+ */
+const BROWSER_SCHEMES = new Set(["javascript", "data", "http", "https", "file", "blob", "vbscript", "about"]);
 
 /** Mã hoàn tất: đúng 6 chữ số, giữ số 0 đầu. */
 export const COMPLETION_CODE_PATTERN = /^[0-9]{6}$/;
@@ -30,21 +37,63 @@ export type PendingSameDevice = {
   /** Chuỗi trang tự đặt lúc bắt đầu (vd `location.search`), trả lại nguyên vẹn lúc hoàn tất. */
   context: string;
   storedAt: number;
+  /** Thẻ tạm sống bao lâu, theo `exp - iat` của chính nó. Vắng khi không đọc được hai mốc đó. */
+  lifetimeMs?: number;
 };
 
+function storageUnavailable(cause: unknown): PhoenixKeyError {
+  return new PhoenixKeyError({
+    status: 0,
+    code: "same_device_storage_unavailable",
+    message: "This browser does not let the page use localStorage, which same-device sign-in needs",
+    details: cause,
+  });
+}
+
 function store(): Storage {
-  if (typeof window === "undefined" || typeof localStorage === "undefined") {
+  let s: Storage | null | undefined;
+  try {
+    // Trình duyệt chặn cookie của trang thì chỉ đọc thuộc tính này đã ném `SecurityError`.
+    s = typeof window === "undefined" ? undefined : window.localStorage;
+  } catch (e) {
+    throw storageUnavailable(e);
+  }
+  if (!s) {
     throw new PhoenixKeyError({
       status: 0,
       code: "same_device_browser_only",
       message: "Same-device sign-in needs a browser with localStorage",
     });
   }
-  return localStorage;
+  return s;
+}
+
+function write(s: Storage, key: string, value: string): void {
+  try {
+    s.setItem(key, value);
+  } catch (e) {
+    throw storageUnavailable(e);
+  }
+}
+
+/** Ghi thử rồi xoá. Gọi TRƯỚC khi mở phiên: không cất được thẻ tạm thì phiên mở ra không ai hoàn tất được. */
+export function assertStorageWritable(): void {
+  const s = store();
+  write(s, PROBE_KEY, "1");
+  s.removeItem(PROBE_KEY);
 }
 
 function prefix(appId?: string): string {
   return `${PENDING_PREFIX}:${appId || "default"}:`;
+}
+
+function pendingIds(s: Storage, appId?: string): string[] {
+  const own: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const key = s.key(i);
+    if (key?.startsWith(prefix(appId))) own.push(key.slice(prefix(appId).length));
+  }
+  return own;
 }
 
 export function rememberPending(
@@ -53,14 +102,24 @@ export function rememberPending(
   appId?: string,
 ): void {
   const s = store();
-  const own: string[] = [];
-  for (let i = 0; i < s.length; i++) {
-    const key = s.key(i);
-    if (key?.startsWith(prefix(appId))) own.push(key.slice(prefix(appId).length));
-  }
   // `readPending` xoá mục cũ hoặc hỏng.
-  for (const id of own) readPending(id, appId);
-  s.setItem(prefix(appId) + sessionId, JSON.stringify({ ...entry, storedAt: Date.now() }));
+  for (const id of pendingIds(s, appId)) readPending(id, appId);
+  write(s, prefix(appId) + sessionId, JSON.stringify({ ...entry, storedAt: Date.now() }));
+}
+
+/**
+ * Phiên mới nhất còn chờ mã ở trình duyệt này. Tuổi tính từ lúc cất, so với tuổi thọ của thẻ tạm: hai mốc của
+ * mỗi phép trừ cùng một đồng hồ, nên đồng hồ điện thoại lệch không làm sai kết quả.
+ */
+export function latestPendingId(appId?: string): string | null {
+  let latest: { id: string; storedAt: number } | null = null;
+  for (const id of pendingIds(store(), appId)) {
+    const entry = readPending(id, appId);
+    if (!entry) continue;
+    if (entry.lifetimeMs !== undefined && !(Date.now() - entry.storedAt < entry.lifetimeMs)) continue;
+    if (!latest || entry.storedAt > latest.storedAt) latest = { id, storedAt: entry.storedAt };
+  }
+  return latest?.id ?? null;
 }
 
 export function readPending(sessionId: string, appId?: string): PendingSameDevice | null {
@@ -88,6 +147,13 @@ export function forgetPending(sessionId: string, appId?: string): void {
   store().removeItem(prefix(appId) + sessionId);
 }
 
+/** @throws Error khi `scheme` sai khuôn, hoặc là scheme trình duyệt tự xử lý (không phân biệt hoa thường). */
+export function assertAppScheme(scheme: string): void {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme) || BROWSER_SCHEMES.has(scheme.toLowerCase())) {
+    throw new Error(`buildAppLoginLink: invalid scheme ${JSON.stringify(scheme)}`);
+  }
+}
+
 /**
  * Link mở ứng dụng trên cùng điện thoại: `<scheme>://web-login?qr=<nội dung mã QR>`.
  *
@@ -95,22 +161,22 @@ export function forgetPending(sessionId: string, appId?: string): void {
  * một link mở ứng dụng cho phiên thường là đường lừa người khác duyệt hộ; ứng dụng cũng từ chối link đó.
  */
 export function buildAppLoginLink(qrPayload: string, scheme: string): string {
-  if (!/^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme)) {
-    throw new Error(`buildAppLoginLink: invalid scheme ${JSON.stringify(scheme)}`);
-  }
+  assertAppScheme(scheme);
   return `${scheme}://web-login?qr=${encodeURIComponent(qrPayload)}`;
 }
 
 /**
  * Đọc `#sid=…&code=…` ở trang hoàn tất và gỡ nó khỏi thanh địa chỉ NGAY, kể cả khi sai khuôn, để mã không
- * nằm lại trong lịch sử trình duyệt. Trả `null` khi không có mã dùng được: hiện ô cho người dùng nhập tay.
+ * nằm lại trong lịch sử trình duyệt. Fragment không có `sid` lẫn `code` là của trang (vd bộ định tuyến) và
+ * được giữ nguyên. Trả `null` khi không có mã dùng được: hiện ô cho người dùng nhập tay.
  */
 export function takeSameDeviceCompletion(): SameDeviceCompletion | null {
   if (typeof window === "undefined") return null;
   const { hash, pathname, search } = window.location;
   if (!hash) return null;
-  window.history.replaceState(null, "", pathname + search);
   const params = new URLSearchParams(hash.slice(1));
+  if (!params.has("sid") && !params.has("code")) return null;
+  window.history.replaceState(null, "", pathname + search);
   const sid = params.get("sid");
   const code = params.get("code");
   if (!sid || !code || !COMPLETION_CODE_PATTERN.test(code)) return null;

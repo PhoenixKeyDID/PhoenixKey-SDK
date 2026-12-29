@@ -6,10 +6,14 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Thêm
 
-- `client.auth.startSameDevice()`, `client.auth.completeSameDevice()`, `takeSameDeviceCompletion()`: đăng nhập khi trang và ứng dụng ở cùng một điện thoại, đổi mã 6 chữ số ứng dụng hiện lấy thẻ. `temp_token` được cất ở `localStorage` theo `appId` cho tới khi hoàn tất, vì ứng dụng mở trang hoàn tất ở một thẻ trình duyệt mới.
-- `client.auth.completeSession()` và `initSession({ delivery })` cho bên tự giữ `temp_token`. Máy chủ không nhận `same_device` thì `initSession` ném `same_device_unsupported`, không trả về một phiên thường.
+- `client.auth.startSameDevice()`, `client.auth.completeSameDevice()`, `takeSameDeviceCompletion()`: đăng nhập khi trang và ứng dụng ở cùng một điện thoại, đổi mã 6 chữ số ứng dụng hiện lấy thẻ. `temp_token` được cất ở `localStorage` theo `appId` cho tới khi hoàn tất, vì ứng dụng mở trang hoàn tất ở một thẻ trình duyệt mới. `startSameDevice` kiểm `scheme` và `localStorage` trước khi mở phiên; `scheme` mà trình duyệt tự xử lý (`https`, `javascript`, `data`…) bị từ chối.
+- `client.auth.getPendingSameDeviceSid()`: `sid` của lượt đăng nhập còn chờ mã, để trang bị tải lại hiện tiếp ô nhập mã. Trả `null` khi không có hoặc đã hết hạn.
+- `client.auth.completeSession()` và `initSession({ delivery })` cho bên tự giữ `temp_token`. Máy chủ không nhận `same_device` thì `initSession` ném `same_device_unsupported`, không trả về một phiên thường; với `delivery: "qr"` lỗi đó là `session_delivery_unsupported`. Phiên `same_device` thiếu `domain` ra `same_device_domain_missing`. Lời đáp mang cả `session_token` lẫn `app_token` ra `invalid_completion_response`.
 - Tên cho các mã lỗi `1318`, `1418`, `1450`–`1454` ở `PhoenixKeyError.code`. Trước đây chúng ra `http_<status>`; số vẫn ở `rawCode`.
-- `LoginSessionStatus.status` thêm `awaiting_completion`, `consumed`; thêm trường `app_token`. Mã TypeScript có `switch` phủ hết các trạng thái cần thêm hai nhánh này.
+
+### Sửa
+
+- `LoginSessionStatus.status` thêm `awaiting_completion`, `consumed`; thêm trường `app_token`. Mã TypeScript có `switch` phủ hết các trạng thái cần thêm hai nhánh này. Số minor tăng vì lý do này.
 
 ## 0.13.0 — 2026-12-27
 

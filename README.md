@@ -310,10 +310,22 @@ try {
   });
   openAppButton.href = appLink; // must be tapped: iOS does not open apps from a script
 } catch (e) {
-  if (e instanceof PhoenixKeyError && e.code === "same_device_unsupported") showQr();
+  if (!(e instanceof PhoenixKeyError)) throw e;
+  // The server is too old, or the browser blocks localStorage.
+  if (e.code === "same_device_unsupported" || e.code === "same_device_storage_unavailable") showQr();
   else throw e;
 }
 ```
+
+Phones often reload a page left in the background. When the login page loads, pick up the sign-in it was
+waiting for instead of starting another:
+
+```ts
+const sid = phoenix.auth.getPendingSameDeviceSid(); // null when there is none, or it has expired
+if (sid) showCodeInput((code) => phoenix.auth.completeSameDevice({ sid, code }));
+```
+
+The page the app opens:
 
 ```ts
 // https://<your domain>/login/complete
@@ -339,6 +351,18 @@ try {
 `same_device_not_started_here` is a normal outcome: the app opens the page in the phone's default browser,
 which may not be the one the person started in. Give the page they started on an input for the 6 digits and
 call `completeSameDevice({ sid: init.session_id, code })` there. The code lasts 120 seconds.
+
+**Tell people not to read the code to anyone.** Next to the input, write something like: "Type this code only
+on this phone. Nobody from our company will ask you for it." Someone who starts a sign-in on their own phone
+and gets another person to approve it needs only that code to enter the other person's account.
+
+**Another app can claim the same scheme.** Neither iOS nor Android reserves `vn.aladinapp://` for one app, so
+an impostor installed on the phone may open instead. It sees the session id, the challenge and your domain.
+It does not get the tokens, which need this browser's cookie and `temp_token`, but it can show a fake approval
+screen, or approve with its own account and leave the person signed in to that one. After sign-in, show which
+account is in use. If the app publishes an Android App Link or an iOS Universal Link, prefer it: the system
+checks those against the app's own domain. Build it from the same content, in the form the app documents:
+`phoenix.auth.buildQrPayload(init, init.domain ?? undefined)`, with `init` from `startSameDevice`.
 
 A site outside PhoenixKey needs a ServiceDID; without one the call fails with `service_did_missing`.
 

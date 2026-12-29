@@ -22,9 +22,12 @@
 import { createFetcher, FetchOptions } from "./fetcher";
 import { ResilientSSE, SseOptions } from "./sse";
 import {
+  assertAppScheme,
+  assertStorageWritable,
   buildAppLoginLink,
   COMPLETION_CODE_PATTERN,
   forgetPending,
+  latestPendingId,
   readPending,
   rememberPending,
   SameDeviceCompletion,
@@ -129,7 +132,9 @@ export class AuthModule {
    * @param opts.delivery `"same_device"` khi trang và ứng dụng ở cùng một máy. Thường dùng
    *                     {@link startSameDevice} thay vì tự truyền. Chỉ gọi được từ trình duyệt.
    * @throws Error khi `origin` sai dạng (không đi mạng).
-   * @throws PhoenixKeyError `same_device_unsupported` khi máy chủ không nhận kiểu giao này.
+   * @throws PhoenixKeyError khi máy chủ chưa biết trường `delivery`: `same_device_unsupported` cho
+   *   `"same_device"`, `session_delivery_unsupported` cho giá trị khác. `same_device_domain_missing` khi phiên
+   *   `same_device` không kèm miền máy chủ chứng thực.
    *
    * @example
    * ```ts
@@ -157,15 +162,22 @@ export class AuthModule {
       credentials: "include",
       ...(sendOrigin ? { headers: { Origin: origin } } : {}),
     }).catch((e: unknown) => {
-      // Máy chủ chưa biết trường `delivery` trả 1418 cho thân có trường lạ.
-      if (delivery === "same_device" && e instanceof PhoenixKeyError && e.rawCode === 1418) {
-        throw sameDeviceUnsupported(e);
-      }
-      throw e;
+      // Máy chủ chưa biết trường `delivery` trả 1418 cho thân có trường lạ. Thân ở đây chỉ có `delivery`, nên
+      // 1418 không bao giờ nói về `sign_intent` như tên của nó. Máy chủ đã biết trường này trả 1450.
+      if (delivery === undefined || !(e instanceof PhoenixKeyError) || e.rawCode !== 1418) throw e;
+      throw delivery === "same_device" ? sameDeviceUnsupported(e) : deliveryUnsupported(e);
     });
     // Không nhắc lại `delivery` nghĩa là phiên này sẽ giao thẻ mà không hỏi mã.
     if (delivery === "same_device" && init?.delivery !== "same_device") {
       throw sameDeviceUnsupported();
+    }
+    // Ứng dụng hiện và ký miền này; lấy miền trong cấu hình thay vào là đoán hộ máy chủ.
+    if (delivery === "same_device" && !init.domain) {
+      throw new PhoenixKeyError({
+        status: 200,
+        code: "same_device_domain_missing",
+        message: "The server opened a same-device session without naming the site's domain",
+      });
     }
     return init;
   }
@@ -180,6 +192,9 @@ export class AuthModule {
    * @param opts.scheme  scheme của ứng dụng, không có `://`.
    * @param opts.context chuỗi trang muốn nhận lại lúc hoàn tất, vd đường dẫn quay về. SDK trả nguyên vẹn,
    *                     không kiểm nội dung.
+   * @throws Error khi `scheme` sai khuôn hoặc là scheme của trình duyệt (`https`, `javascript`…);
+   *   PhoenixKeyError `same_device_browser_only`, `same_device_storage_unavailable` khi không có hoặc không ghi
+   *   được `localStorage`. Cả ba ném trước khi mở phiên.
    *
    * @example
    * ```ts
@@ -191,17 +206,44 @@ export class AuthModule {
     scheme: string;
     context?: string;
   }): Promise<{ init: LoginSessionInit; appLink: string }> {
+    assertAppScheme(opts.scheme);
+    assertStorageWritable();
     const init = await this.initSession({ delivery: "same_device" });
-    const appLink = buildAppLoginLink(
-      this.buildQrPayload(init, init.domain ?? undefined),
-      opts.scheme,
-    );
+    const appLink = buildAppLoginLink(this.buildQrPayload(init, init.domain!), opts.scheme);
+    const { iat, exp } = readJwtTimes(init.temp_token);
     rememberPending(
       init.session_id,
-      { tempToken: init.temp_token, context: opts.context ?? "" },
+      {
+        tempToken: init.temp_token,
+        context: opts.context ?? "",
+        ...(iat !== undefined && exp !== undefined ? { lifetimeMs: (exp - iat) * 1000 } : {}),
+      },
       this.appId,
     );
     return { init, appLink };
+  }
+
+  /**
+   * `sid` của lượt {@link startSameDevice} còn chờ mã ở trình duyệt này, để trang bị tải lại vẫn hiện được ô
+   * nhập mã rồi gọi {@link completeSameDevice}. Nhiều lượt cùng chờ thì trả lượt mới nhất.
+   *
+   * Trả `null` khi không có lượt nào, khi lượt đó đã hết hạn, hoặc khi không đọc được `localStorage`. Chỉ trả
+   * `sid`; thẻ tạm không ra khỏi SDK.
+   *
+   * @example
+   * ```ts
+   * const sid = client.auth.getPendingSameDeviceSid();
+   * if (sid) showCodeInput((code) => client.auth.completeSameDevice({ sid, code }));
+   * ```
+   */
+  getPendingSameDeviceSid(): string | null {
+    try {
+      return latestPendingId(this.appId);
+    } catch (e) {
+      // Không có kho thì không thể có lượt nào đang chờ; `startSameDevice` mới là chỗ báo thiếu kho.
+      if (e instanceof PhoenixKeyError) return null;
+      throw e;
+    }
   }
 
   /**
@@ -215,7 +257,7 @@ export class AuthModule {
    * - `same_device_not_started_here` — trình duyệt này không mở phiên đó. Thường gặp khi ứng dụng mở trang
    *   ở trình duyệt mặc định còn người dùng bắt đầu ở trình duyệt khác: mời họ quay lại trình duyệt kia và
    *   nhập mã bằng tay.
-   * - `service_did_missing` — trang ngoài chưa có ServiceDID.
+   * - `service_did_missing` — trang ngoài chưa có ServiceDID; máy chủ đã đóng phiên.
    *
    * @example
    * ```ts
@@ -250,8 +292,8 @@ export class AuthModule {
       forgetPending(sid, this.appId);
       return { ...result, context: pending.context };
     } catch (e) {
-      // Hai mã này kèm việc máy chủ huỷ phiên; các lỗi khác còn thử lại được nên giữ thẻ tạm.
-      if (e instanceof PhoenixKeyError && (e.rawCode === 1453 || e.rawCode === 1454)) {
+      // Các mã này nghĩa là phiên không còn; các lỗi khác còn thử lại được nên giữ thẻ tạm.
+      if (e instanceof PhoenixKeyError && SESSION_OVER_CODES.has(e.rawCode)) {
         forgetPending(sid, this.appId);
       }
       throw e;
@@ -288,7 +330,8 @@ export class AuthModule {
     const usable =
       res?.session_id === sessionId &&
       (res.status === "consumed" ||
-        (res.status === "approved" && !!res.user_did && !!(res.session_token || res.app_token)));
+        // Đúng MỘT loại thẻ: trang của PhoenixKey nhận `session_token`, trang ngoài nhận `app_token`.
+        (res.status === "approved" && !!res.user_did && !res.session_token !== !res.app_token));
     if (!usable) {
       throw new PhoenixKeyError({
         status: 200,
@@ -551,7 +594,7 @@ export class AuthModule {
     const expiresAt =
       typeof res.expires_in === "number"
         ? now + res.expires_in
-        : readExpClaim(res.app_token);
+        : readJwtTimes(res.app_token).exp;
 
     if (expiresAt === undefined) {
       throw new PhoenixKeyError({
@@ -571,6 +614,19 @@ export class AuthModule {
   }
 }
 
+/** Không tìm thấy phiên · trang chưa có ServiceDID · hết lượt nhập mã · mã hết hạn. */
+const SESSION_OVER_CODES: ReadonlySet<number | undefined> = new Set([1301, 1318, 1453, 1454]);
+
+function deliveryUnsupported(cause: PhoenixKeyError): PhoenixKeyError {
+  return new PhoenixKeyError({
+    status: cause.status,
+    rawCode: cause.rawCode,
+    code: "session_delivery_unsupported",
+    message: "This server does not know the `delivery` option; call initSession() without it",
+    details: cause.details,
+  });
+}
+
 function sameDeviceUnsupported(cause?: PhoenixKeyError): PhoenixKeyError {
   return new PhoenixKeyError({
     status: cause?.status ?? 200,
@@ -582,7 +638,7 @@ function sameDeviceUnsupported(cause?: PhoenixKeyError): PhoenixKeyError {
 }
 
 /**
- * Đọc claim `exp` (epoch giây) từ phần payload của một JWT.
+ * Đọc claim `exp` và `iat` (epoch giây) từ phần payload của một JWT.
  *
  * **Đây KHÔNG phải phép kiểm tra thẻ.** Không có chữ ký nào được xác minh ở
  * đây; hàm này chỉ để bên đổi thẻ biết thẻ mình vừa nhận sống được bao lâu mà
@@ -590,12 +646,12 @@ function sameDeviceUnsupported(cause?: PhoenixKeyError): PhoenixKeyError {
  * (`@phoenixkeydid/phoenixkey-sdk/verifier`) — nó kiểm chữ ký Ed25519 theo
  * JWKS, hạn dùng, và `aud`.
  *
- * Trả `undefined` khi thẻ không tách được ba phần, payload không phải JSON,
- * hoặc không có `exp` kiểu số — bên gọi tự quyết, hàm này không ném.
+ * Mốc nào không đọc được thì vắng: thẻ không tách được ba phần, payload không
+ * phải JSON, hoặc claim không phải kiểu số — bên gọi tự quyết, hàm này không ném.
  */
-function readExpClaim(token: string): number | undefined {
+function readJwtTimes(token: string): { exp?: number; iat?: number } {
   const parts = token.split(".");
-  if (parts.length !== 3) return undefined;
+  if (parts.length !== 3) return {};
   try {
     const b64 = parts[1].replaceAll("-", "+").replaceAll("_", "/");
     const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
@@ -609,12 +665,13 @@ function readExpClaim(token: string): number | undefined {
       const NodeBuffer = (
         globalThis as { Buffer?: { from(s: string, enc: string): { toString(enc: string): string } } }
       ).Buffer;
-      if (!NodeBuffer) return undefined;
+      if (!NodeBuffer) return {};
       jsonText = NodeBuffer.from(padded, "base64").toString("utf8");
     }
-    const payload = JSON.parse(jsonText) as { exp?: unknown };
-    return typeof payload.exp === "number" ? payload.exp : undefined;
+    const payload = JSON.parse(jsonText) as { exp?: unknown; iat?: unknown };
+    const time = (v: unknown) => (typeof v === "number" ? v : undefined);
+    return { exp: time(payload.exp), iat: time(payload.iat) };
   } catch {
-    return undefined;
+    return {};
   }
 }

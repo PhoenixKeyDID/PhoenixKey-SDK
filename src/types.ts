@@ -65,7 +65,7 @@ export type LoginSessionInit = {
   challenge: string;
   expires_at: number;
   temp_token: string;
-  /** Miền máy chủ chứng thực từ `Origin`; `null` khi phiên không ràng miền. */
+  /** Miền máy chủ chứng thực từ `Origin`; `null` khi phiên không ràng miền. Phiên `same_device` luôn có. */
   domain?: string | null;
   /** Cách giao thẻ, chỉ có khi lời gọi `init` đã gửi `delivery`. */
   delivery?: SessionDelivery;

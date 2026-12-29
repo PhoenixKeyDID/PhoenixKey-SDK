@@ -71,6 +71,7 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   // Phiên do trình duyệt mở: thiếu cookie / cookie của trình duyệt khác.
   1416: "session_browser_binding_missing",
   1417: "session_browser_binding_mismatch",
+  // Máy chủ chưa biết `delivery` cũng trả số này cho `init`; `AuthModule.initSession` đổi tên ca đó.
   1418: "sign_intent_invalid",
   // 145x — đăng nhập khi trang và ứng dụng ở cùng một máy (`delivery: "same_device"`)
   1450: "session_delivery_invalid",
