@@ -25,16 +25,19 @@ def assert_cardano_network(network: str) -> None:
 def wrap_offchain_message(network: str, message: bytes) -> bytes:
     """The bytes to sign, or to check a signature against, for ``message`` on ``network``.
 
-    ``preprod`` returns ``message`` unchanged; ``mainnet`` and ``preview`` put ASCII
+    ``preprod`` returns the same bytes; ``mainnet`` and ``preview`` put ASCII
     ``PHOENIXKEY_NET:<network>:`` in front. Apply it once, outermost; any hash runs
     over the result. Take ``network`` from your own configuration, never from a
     server response.
 
-    Raises :class:`PhoenixKeyError` with code ``offchain_network_unknown``, or
-    ``offchain_already_wrapped`` when ``message`` itself starts with
+    Raises :class:`PhoenixKeyError` with code ``offchain_network_unknown``;
+    ``offchain_message_not_bytes`` when ``message`` is not ``bytes`` (``str``,
+    ``bytearray``, ``None``); or ``offchain_already_wrapped`` when ``message`` itself starts with
     ``PHOENIXKEY_NET:`` (on every network, Preprod included).
     """
     assert_cardano_network(network)
+    if not isinstance(message, bytes):
+        raise _refuse("offchain_message_not_bytes")
     if message.startswith(OFFCHAIN_NETWORK_PREFIX.encode("ascii")):
         raise _refuse("offchain_already_wrapped")
     if network == "preprod":

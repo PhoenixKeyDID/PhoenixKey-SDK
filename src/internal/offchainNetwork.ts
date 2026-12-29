@@ -13,7 +13,9 @@ export const OFFCHAIN_NETWORK_PREFIX = "PHOENIXKEY_NET:";
 
 const PREFIX_BYTES = new TextEncoder().encode(OFFCHAIN_NETWORK_PREFIX);
 
-function refuse(code: "offchain_network_unknown" | "offchain_already_wrapped"): never {
+function refuse(
+  code: "offchain_network_unknown" | "offchain_already_wrapped" | "offchain_message_not_bytes",
+): never {
   throw new PhoenixKeyError({ status: 0, code, message: code });
 }
 
@@ -27,7 +29,7 @@ export function assertCardanoNetwork(network: string): asserts network is Cardan
 /**
  * The bytes to sign, or to check a signature against, for `message` on `network`.
  *
- * - `preprod`: `message` unchanged.
+ * - `preprod`: a copy of `message`, same bytes.
  * - `mainnet`, `preview`: ASCII `PHOENIXKEY_NET:<network>:` followed by `message`.
  *
  * Apply it once, outermost; any hash runs over the result. Take `network` from
@@ -37,14 +39,18 @@ export function assertCardanoNetwork(network: string): asserts network is Cardan
  * the `intent_signature` of a login session. The server's API reference holds
  * the closed list.
  *
- * @throws PhoenixKeyError `offchain_network_unknown`, or `offchain_already_wrapped`
+ * @throws PhoenixKeyError `offchain_network_unknown`; `offchain_message_not_bytes` when
+ *   `message` is not a `Uint8Array` (encode text as UTF-8 first); `offchain_already_wrapped`
  *   when `message` itself starts with `PHOENIXKEY_NET:` (on every network,
  *   Preprod included, where it would otherwise pass for a mainnet message).
  */
 export function wrapOffchainMessage(network: CardanoNetwork, message: Uint8Array): Uint8Array {
   assertCardanoNetwork(network);
+  // By tag, not `instanceof`: a Uint8Array from another realm (iframe, vm) is still bytes.
+  if (Object.prototype.toString.call(message) !== "[object Uint8Array]") refuse("offchain_message_not_bytes");
   if (PREFIX_BYTES.every((byte, i) => message[i] === byte)) refuse("offchain_already_wrapped");
-  if (network === "preprod") return message;
+  // Not `slice()`: on a Buffer that shares the memory.
+  if (network === "preprod") return new Uint8Array(message);
   const head = new TextEncoder().encode(`${OFFCHAIN_NETWORK_PREFIX}${network}:`);
   const out = new Uint8Array(head.length + message.length);
   out.set(head);

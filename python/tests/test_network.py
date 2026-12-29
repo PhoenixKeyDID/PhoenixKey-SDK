@@ -25,6 +25,7 @@ from phoenixkey_sdk import (
     encode_rp_auth_v1,
     wrap_offchain_message,
 )
+from phoenixkey_sdk.verifier import DEFAULT_PHOENIXKEY_API_URL
 
 _SHARED = json.loads(
     (Path(__file__).parents[2] / "test" / "vectors" / "offchain-signing-network.json").read_text("utf-8")
@@ -56,7 +57,7 @@ def sign(message: bytes) -> str:
     return _KEY.sign(message, ec.ECDSA(hashes.SHA256())).hex()
 
 
-def verifier(**kwargs) -> PhoenixKeyVerifier:
+def verifier(network: str = "preprod") -> PhoenixKeyVerifier:
     pub = _KEY.public_key().public_bytes(
         serialization.Encoding.X962, serialization.PublicFormat.CompressedPoint
     )
@@ -65,10 +66,10 @@ def verifier(**kwargs) -> PhoenixKeyVerifier:
     ).encode()
     return PhoenixKeyVerifier(
         "https://x/api/v1",
-        accept_legacy_envelope=True,
+        accept_legacy_envelope=network == "preprod",
+        network=network,
         fetch=lambda url, headers: HttpResponse(200, body),
         clock=lambda: NOW,
-        **kwargs,
     )
 
 
@@ -128,8 +129,42 @@ def test_signature_is_accepted_on_its_network_only(flow, signed_for):
     message, verify = FLOWS[flow]
     signature = sign(bound(signed_for, message))
     for network in NETWORKS:
-        assert verify(verifier(network=network), signature).valid is (network == signed_for)
-    assert verify(verifier(), signature).valid is (signed_for == "preprod")
+        accepted = network == signed_for and (flow != "auth_legacy" or network == "preprod")
+        assert verify(verifier(network), signature).valid is accepted
+
+
+@pytest.mark.parametrize("network", ["mainnet", "preview"])
+def test_legacy_envelope_is_refused_off_preprod_when_constructed(network):
+    with pytest.raises(PhoenixKeyError) as e:
+        PhoenixKeyVerifier(network=network, accept_legacy_envelope=True)
+    assert e.value.code == "legacy_envelope_preprod_only"
+    PhoenixKeyVerifier(network=network, accept_legacy_envelope=False)
+
+
+def test_network_is_required_when_the_api_address_is_not_the_default():
+    with pytest.raises(PhoenixKeyError) as e:
+        PhoenixKeyVerifier("https://x/api/v1")
+    assert e.value.code == "verifier_network_required"
+    for network in NETWORKS:
+        PhoenixKeyVerifier("https://x/api/v1", network=network)
+
+
+@pytest.mark.parametrize("args", [(), (DEFAULT_PHOENIXKEY_API_URL,), (DEFAULT_PHOENIXKEY_API_URL + "/",)])
+def test_default_api_address_without_a_network_checks_preprod(args):
+    pub = _KEY.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.CompressedPoint)
+    body = json.dumps({"result": {"public_key_hex": pub.hex(), "key_role": "owner", "status": "active"}}).encode()
+    v = PhoenixKeyVerifier(*args, fetch=lambda url, headers: HttpResponse(200, body), clock=lambda: NOW)
+    message, verify = FLOWS["auth_v1"]
+    assert verify(v, sign(bound("preprod", message))).valid is True
+    assert verify(v, sign(bound("mainnet", message))).valid is False
+
+
+@pytest.mark.parametrize("message", ["text", None, bytearray(b"m"), memoryview(b"m"), [1, 2]])
+@pytest.mark.parametrize("network", NETWORKS)
+def test_message_that_is_not_bytes_is_refused(network, message):
+    with pytest.raises(PhoenixKeyError) as e:
+        wrap_offchain_message(network, message)
+    assert e.value.code == "offchain_message_not_bytes"
 
 
 def test_legacy_proof_whose_challenge_imitates_a_mainnet_message_is_refused():

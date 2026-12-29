@@ -22,7 +22,7 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 
 import { createFetcher, type FetchOptions } from "./fetcher";
 import { canonicalMessage } from "./internal/canonicalMessage";
-import { wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
+import { assertCardanoNetwork, wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
 
 export const DEVICE_POP_PREFIX = "PHOENIXKEY_DEVICE_POP_V1:";
 export const DEVICE_OFFER_POLL_PREFIX = "PHOENIXKEY_DEVICE_OFFER_POLL_V1:";
@@ -271,11 +271,13 @@ export class DeviceEnrollmentModule {
   /**
    * @param network Network `baseUrl` serves; every signature is bound to it.
    *   Default `"preprod"`: a mainnet or preview server refuses those signatures.
+   * @throws PhoenixKeyError `offchain_network_unknown` for any other name.
    */
   constructor(
     baseUrl: string,
     private readonly network: CardanoNetwork = "preprod",
   ) {
+    assertCardanoNetwork(network);
     this.fetch = createFetcher(baseUrl);
   }
 

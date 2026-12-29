@@ -23,8 +23,10 @@ export type { CardanoNetwork };
 export type VerifierConfig = {
   /**
    * Network whose signatures this verifier accepts: the one `phoenixkeyApiUrl`
-   * serves. Default: `"preprod"`. A signature made for any other network is
-   * `signature_invalid`; there is no fallback from one network to another.
+   * serves. Default: `"preprod"`, the network of the default API. Required when
+   * `phoenixkeyApiUrl` is any other address: the constructor throws
+   * `verifier_network_required` rather than guess. A signature made for any other
+   * network is `signature_invalid`; there is no fallback from one network to another.
    */
   network?: CardanoNetwork;
   /**
@@ -32,6 +34,7 @@ export type VerifierConfig = {
    * Default: "https://api.phoenixkey.me/api/v1".
    *
    * The backend serves every route under `/api/v1`; the bare origin returns 404.
+   * Any address other than the default needs `network` too.
    */
   phoenixkeyApiUrl?: string;
   /**
@@ -64,6 +67,9 @@ export type VerifierConfig = {
    * opens a cross-relying-party replay. Set `true` only explicitly, only while
    * callers that still sign the old form are migrating, and measure
    * `VerifyResult.envelope` so you can turn it off again.
+   *
+   * Preprod only: the legacy form was never signed on another network, so `true`
+   * with `network` `"mainnet"` or `"preview"` throws `legacy_envelope_preprod_only`.
    */
   acceptLegacyEnvelope?: boolean;
 };
@@ -127,11 +133,25 @@ export class PhoenixKeyVerifier {
   private readonly network: CardanoNetwork;
 
   constructor(config: VerifierConfig = {}) {
-    this.phoenixkeyApiUrl = (config.phoenixkeyApiUrl ?? "https://api.phoenixkey.me/api/v1").replace(/\/+$/, "");
+    this.phoenixkeyApiUrl = (config.phoenixkeyApiUrl ?? DEFAULT_PHOENIXKEY_API_URL).replace(/\/+$/, "");
     this.cacheTtl = config.cacheTtlMs ?? DEFAULT_CACHE_TTL;
     this.acceptLegacyEnvelope = config.acceptLegacyEnvelope ?? false;
+    if (config.network == null && this.phoenixkeyApiUrl !== DEFAULT_PHOENIXKEY_API_URL) {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "verifier_network_required",
+        message: "PhoenixKeyVerifier: set `network` to the network that `phoenixkeyApiUrl` serves",
+      });
+    }
     const network = config.network ?? "preprod";
     assertCardanoNetwork(network);
+    if (this.acceptLegacyEnvelope && network !== "preprod") {
+      throw new PhoenixKeyError({
+        status: 0,
+        code: "legacy_envelope_preprod_only",
+        message: `PhoenixKeyVerifier: acceptLegacyEnvelope works on preprod only, not on ${network}`,
+      });
+    }
     this.network = network;
   }
 
@@ -184,8 +204,10 @@ export class PhoenixKeyVerifier {
    *
    * Covers intents signed through `/sign`. The `intent_signature` of a login
    * session opened with `sign_intent` never carries the network name, so on
-   * mainnet and preview it is `signature_invalid` here: check that one over the
-   * UTF-8 bytes of the session's `signing_message`. The same goes for the
+   * mainnet and preview it is `signature_invalid` here. The SDK has no function
+   * for that check; do it yourself: ECDSA P-256 over the SHA-256 of the UTF-8
+   * bytes of the session's `signing_message`, unwrapped, against the key
+   * {@link resolvePubkey} returns. The same goes for the
    * `WAKEME_ACTIVATION_APPROVAL` message, which is not an intent of this shape.
    */
   async verifyIntent(req: VerifyIntentRequest): Promise<VerifyResult> {

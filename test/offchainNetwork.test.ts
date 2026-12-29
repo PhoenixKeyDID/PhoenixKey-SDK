@@ -97,6 +97,30 @@ describe("shared vectors", () => {
     const short = new TextEncoder().encode("PHOENIXKEY_NET");
     expect(bytesToHex(wrapOffchainMessage("mainnet", short))).toBe(bound("mainnet", short));
   });
+
+  it.each([
+    ["a string", "PHOENIXKEY_NET:mainnet:x"],
+    ["null", null],
+    ["undefined", undefined],
+    ["a number array", [1, 2]],
+    ["an ArrayBuffer", new ArrayBuffer(2)],
+    ["a Uint16Array", new Uint16Array([1, 2])],
+  ])("refuse %s as the message on every network", (_name, message) => {
+    for (const network of NETWORKS) {
+      expect(() => wrapOffchainMessage(network, message as unknown as Uint8Array)).toThrow(
+        expect.objectContaining({ code: "offchain_message_not_bytes" }),
+      );
+    }
+  });
+
+  it.each(NETWORKS)("return a copy on %s: changing it leaves the input alone", (network) => {
+    for (const message of [new Uint8Array([1, 2, 3]), Buffer.from([1, 2, 3])]) {
+      const wrapped = wrapOffchainMessage(network, message);
+      expect(bytesToHex(wrapped)).toBe(bound(network, message));
+      wrapped.fill(0);
+      expect([...message]).toEqual([1, 2, 3]);
+    }
+  });
 });
 
 it("both entry points export the same function", () => {
@@ -139,17 +163,21 @@ describe("PhoenixKeyVerifier", () => {
     ],
   ];
 
-  describe.each(flows)("%s", (_name, message, verify) => {
+  describe.each(flows)("%s", (name, message, verify) => {
+    const legacy = name === "verifyAuthProof legacy";
+
     it.each(NETWORKS)("signed for %s: accepted there and nowhere else", async (signedFor) => {
       const signature = sign(bound(signedFor, message));
       for (const network of NETWORKS) {
-        const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: API, acceptLegacyEnvelope: true, network });
-        expect((await verify(v, signature)).valid).toBe(network === signedFor);
+        const acceptLegacyEnvelope = network === "preprod";
+        const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: API, acceptLegacyEnvelope, network });
+        const accepted = network === signedFor && (!legacy || acceptLegacyEnvelope);
+        expect((await verify(v, signature)).valid).toBe(accepted);
       }
     });
 
     it("without a configured network accepts Preprod only", async () => {
-      const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: API, acceptLegacyEnvelope: true });
+      const v = new PhoenixKeyVerifier({ acceptLegacyEnvelope: true });
       expect((await verify(v, sign(bound("preprod", message)))).valid).toBe(true);
       expect((await verify(v, sign(bound("mainnet", message)))).valid).toBe(false);
     });
@@ -158,12 +186,36 @@ describe("PhoenixKeyVerifier", () => {
   it("refuses a legacy proof whose challenge imitates a mainnet message", async () => {
     const forged = { ...proof, challenge: "PHOENIXKEY_NET:mainnet:c1" };
     const signature = sign(bytesToHex(encodeLegacyConcat(forged)));
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: API, acceptLegacyEnvelope: true });
+    const v = new PhoenixKeyVerifier({ acceptLegacyEnvelope: true });
     await expect(v.verifyAuthProof({ ...forged, signature })).resolves.toMatchObject({ valid: false });
   });
 
   it("refuses an unknown network when constructed", () => {
     expect(() => new PhoenixKeyVerifier({ network: "Mainnet" as CardanoNetwork })).toThrow("offchain_network_unknown");
+  });
+
+  it.each(["mainnet", "preview"] as const)("refuses the legacy envelope on %s when constructed", (network) => {
+    expect(() => new PhoenixKeyVerifier({ network, acceptLegacyEnvelope: true })).toThrow(
+      expect.objectContaining({ code: "legacy_envelope_preprod_only" }),
+    );
+    expect(() => new PhoenixKeyVerifier({ network, acceptLegacyEnvelope: false })).not.toThrow();
+  });
+
+  it("asks for the network when the API address is not the default one", () => {
+    for (const network of [undefined, null as unknown as undefined]) {
+      expect(() => new PhoenixKeyVerifier({ phoenixkeyApiUrl: API, network })).toThrow(
+        expect.objectContaining({ code: "verifier_network_required" }),
+      );
+    }
+    for (const network of NETWORKS) {
+      expect(() => new PhoenixKeyVerifier({ phoenixkeyApiUrl: API, network })).not.toThrow();
+    }
+  });
+
+  it("takes the default address, trailing slash or not, without a network", () => {
+    for (const phoenixkeyApiUrl of [verifierEntry.DEFAULT_PHOENIXKEY_API_URL, `${verifierEntry.DEFAULT_PHOENIXKEY_API_URL}/`]) {
+      expect(() => new PhoenixKeyVerifier({ phoenixkeyApiUrl })).not.toThrow();
+    }
   });
 });
 
@@ -308,6 +360,12 @@ describe("DeviceEnrollmentModule", () => {
       await call(new DeviceEnrollmentModule(API, network));
       expect(signed).toEqual([bound(network ?? "preprod", message())]);
     }
+  });
+
+  it.each(["Mainnet", "", "testnet"])("refuses the network name %j when constructed", (name) => {
+    expect(() => new DeviceEnrollmentModule(API, name as CardanoNetwork)).toThrow(
+      expect.objectContaining({ code: "offchain_network_unknown" }),
+    );
   });
 
   it.each([undefined, ...NETWORKS])("client with environment %s passes it on", async (environment) => {

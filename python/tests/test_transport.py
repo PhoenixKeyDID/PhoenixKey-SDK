@@ -77,7 +77,7 @@ def test_app_token_verify_garbage_http_answer_is_a_phoenixkey_error(payload):
 def test_resolve_key_garbage_http_answer_is_a_phoenixkey_error(payload):
     with _serve(payload) as url:
         with pytest.raises(PhoenixKeyError) as ei:
-            PhoenixKeyVerifier(url, timeout=3).resolve_key("did:a")
+            PhoenixKeyVerifier(url, network="preprod", timeout=3).resolve_key("did:a")
     assert ei.value.code in _CODES
     if payload is not _BAD_RESPONSES["truncated_body"]:
         assert ei.value.status == 0 and ei.value.code == "network_error"
@@ -86,7 +86,7 @@ def test_resolve_key_garbage_http_answer_is_a_phoenixkey_error(payload):
 @pytest.mark.parametrize("payload", _BAD_RESPONSES.values(), ids=list(_BAD_RESPONSES))
 def test_verify_intent_garbage_http_answer_is_resolve_failed(payload):
     with _serve(payload) as url:
-        v = PhoenixKeyVerifier(url, timeout=3, clock=lambda: 100)
+        v = PhoenixKeyVerifier(url, network="preprod", timeout=3, clock=lambda: 100)
         res = v.verify_intent(user_did="did:a", intent={"timestamp": 100}, signature="00")
     assert res.valid is False and res.reason is not None and res.reason.startswith("resolve_failed:")
 
@@ -136,7 +136,7 @@ def test_injected_fetch_that_raises_anything_is_resolve_failed_from_resolve_key(
     def fetch(url, headers):
         raise ConnectionError("net down")
 
-    v = PhoenixKeyVerifier("https://x", fetch=fetch, clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=fetch, clock=lambda: 100)
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:a")
     assert ei.value.code == "resolve_failed" and ei.value.status == 0
@@ -162,7 +162,7 @@ def test_body_over_the_cap_is_refused_not_cut():
     body = _PUBKEY + b" " * (MAX_BODY_BYTES - len(_PUBKEY)) + b"<html>proxy error</html>"
     with _serve(_http_200(body)) as url:
         with pytest.raises(PhoenixKeyError) as ei:
-            PhoenixKeyVerifier(url, timeout=5).resolve_key("did:a")
+            PhoenixKeyVerifier(url, network="preprod", timeout=5).resolve_key("did:a")
     assert ei.value.status == 0 and ei.value.code == "network_error"
     assert "exceeds" in str(ei.value)
 
@@ -172,7 +172,7 @@ def test_body_at_the_cap_is_accepted():
 
     body = _PUBKEY + b" " * (MAX_BODY_BYTES - len(_PUBKEY))
     with _serve(_http_200(body)) as url:
-        key = PhoenixKeyVerifier(url, timeout=5).resolve_key("did:a")
+        key = PhoenixKeyVerifier(url, network="preprod", timeout=5).resolve_key("did:a")
     assert key.status == "active"
 
 
@@ -180,7 +180,7 @@ def test_redirect_to_ftp_is_refused_before_following():
     payload = b"HTTP/1.1 302 Found\r\nLocation: ftp://127.0.0.1:1/keys\r\nContent-Length: 0\r\n\r\n"
     with _serve(payload) as url:
         with pytest.raises(PhoenixKeyError) as ei:
-            PhoenixKeyVerifier(url, timeout=3).resolve_key("did:a")
+            PhoenixKeyVerifier(url, network="preprod", timeout=3).resolve_key("did:a")
         v = AppTokenVerifier(url, on_warning=lambda m: None, timeout=3, clock=lambda: 100)
         with pytest.raises(PhoenixKeyError) as ej:
             v.verify(_TOKEN, "did:svc")

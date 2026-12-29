@@ -169,7 +169,9 @@ mọi phiên đăng nhập gãy tức thì. Nên chuyển theo ba nhịp, và **
    SDK Python 0.2.0, mặc định chỉ nhận v1: `acceptLegacyEnvelope: false` (TS),
    `accept_legacy_envelope=False` (Python). Bên nào còn người ký khuôn cũ thì đặt
    `acceptLegacyEnvelope: true` (Python: `accept_legacy_envelope=True`): khi đó SDK
-   thử v1, trượt thì thử khuôn cũ.
+   thử v1, trượt thì thử khuôn cũ. Chỉ dùng được ở Preprod: khuôn cũ chưa từng được ký
+   ở mạng khác, nên bật nó với `network` khác `preprod` thì hàm dựng ném
+   `legacy_envelope_preprod_only`.
    `VerifyResult.envelope` trả về `"v1"` hoặc `"legacy"` — ghi lại giá trị đó thì
    đo được còn bao nhiêu phần trăm lưu lượng chưa chuyển, thay vì đoán.
 2. **Bên ký chuyển sang v1.** App PhoenixKey và mọi bên tự dựng chữ ký.

@@ -372,6 +372,7 @@ Verify signatures locally — no PhoenixKey server roundtrip per request.
 import { PhoenixKeyVerifier } from "@phoenixkeydid/phoenixkey-sdk/verifier";
 
 const verifier = new PhoenixKeyVerifier({ network: "preprod" }); // the only network whose signatures pass
+// With your own `phoenixkeyApiUrl`, `network` is required: the constructor throws without it.
 
 // In your route handler
 app.post("/orilife/transfer", async (req, res) => {
@@ -407,7 +408,8 @@ if (r.valid) {
 The legacy `challenge:domain:timestamp` form is refused (`valid: false`) because it is not
 injective, so one signature can verify at two relying parties. If some signers have not moved
 yet, opt in explicitly with `new PhoenixKeyVerifier({ acceptLegacyEnvelope: true })` and log
-`r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`).
+`r.envelope === "legacy"` to know when to switch it off (see `RP-AUTH-ENVELOPE.md`). This works
+on Preprod only; with another `network` the constructor throws `legacy_envelope_preprod_only`.
 
 A protocol that puts a signature purpose or a key algorithm in its signed bytes uses the fixed
 numbers in [`signature-codes.md`](./signature-codes.md). `PhoenixKeyVerifier` does not apply

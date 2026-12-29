@@ -78,7 +78,9 @@ signatures of one network, `preprod` unless you say otherwise:
 verifier = PhoenixKeyVerifier("https://<mainnet api>/api/v1", network="mainnet")
 ```
 
-A signature made for another network is `signature_invalid`. To check other PhoenixKey
+With an API address other than the default, `network` is required: without it the
+constructor raises `verifier_network_required`. A signature made for another network is
+`signature_invalid`. To check other PhoenixKey
 messages yourself, use `wrap_offchain_message(network, message)`.
 
 ## Verify a login proof
@@ -99,7 +101,8 @@ only this form is accepted. The legacy `challenge:domain:timestamp` form is not
 injective, so a signature made for one relying party can be replayed at another; it is
 rejected unless you opt in explicitly while signers migrate:
 `PhoenixKeyVerifier(accept_legacy_envelope=True)`. In that mode, record
-`result.envelope == "legacy"` to know when it is safe to switch the flag off again.
+`result.envelope == "legacy"` to know when it is safe to switch the flag off again. This
+works on Preprod only; with another `network` it raises `legacy_envelope_preprod_only`.
 
 **Limitation (same as the TypeScript SDK):** `verify_auth_proof` has no
 `public_key_hex` parameter. It checks the signature against the **newest owner key** of
