@@ -2,6 +2,21 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
+## Unreleased
+
+### Thêm
+
+- Tên mạng trong thông điệp ký ngoài chuỗi. Ở `mainnet` và `preview`, byte được ký là `PHOENIXKEY_NET:<mạng>:` rồi tới thông điệp; ở `preprod` byte giữ nguyên. Hàm dùng chung: `wrapOffchainMessage` (TypeScript, có ở cả hai lối vào) và `wrap_offchain_message` (Python). Tên mạng lạ ra lỗi `offchain_network_unknown`; thông điệp đã mang tiền tố ra `offchain_already_wrapped`; thông điệp không phải `Uint8Array` (Python: `bytes`) ra `offchain_message_not_bytes`. Kết quả luôn là mảng mới, kể cả ở `preprod`.
+- `PhoenixKeyVerifier` nhận `network` (TypeScript và Python), mặc định `preprod`. Chữ ký của mạng khác bị từ chối. Bật `acceptLegacyEnvelope` (Python: `accept_legacy_envelope`) với mạng khác `preprod` thì hàm dựng ném `legacy_envelope_preprod_only`: khuôn cũ chỉ có ở Preprod.
+- `DeviceEnrollmentModule`, `buildDeviceProofMessage`, `buildDeviceClaimMessage` nhận tham số `network`, mặc định `preprod`. `DeviceEnrollmentModule` ném `offchain_network_unknown` ngay lúc dựng khi tên mạng lạ. Lệnh `phoenixkey device` có `--network`.
+- `buildAssetMintChallenge` và `createAsset` nhận `network`: ngoài Preprod, tên mạng là trường thứ bảy của thông điệp và được gửi trong thân yêu cầu. `client.asset` lấy mạng từ `environment`; `request.network` khác `environment` thì `createAsset` ném `asset_network_mismatch` trước khi gửi.
+- `environment` nhận thêm `"preview"`.
+
+### Sửa
+
+- `PhoenixKeyVerifier` (TypeScript và Python): đặt `phoenixkeyApiUrl` khác địa chỉ mặc định thì phải khai `network`, nếu không hàm dựng ném `verifier_network_required`. Trước đây không có trường này; nếu để mặc định `preprod`, bên trỏ vào máy chủ mainnet sẽ thấy mọi chữ ký đúng đều bị từ chối. Bên đang tự đặt địa chỉ phải thêm `network`. Số minor tăng vì lý do này.
+- `environment` mặc định là `"preprod"`, trước đây là `"mainnet"`. Trước bản này giá trị đó chưa ảnh hưởng gì; nay `client.enrollment` ký theo nó. Ứng dụng đang gọi máy chủ Preprod mà ghi `environment: "mainnet"`, như mẫu cũ trong `README.md`, phải đổi thành `"preprod"`, nếu không lời xin ghép thiết bị bị từ chối.
+
 ## 0.13.0 — 2026-12-27
 
 ### Sửa

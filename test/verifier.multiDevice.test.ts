@@ -84,7 +84,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: laptop.pubHex, key_role: "owner", status: "active" },
     ]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     const out = await v.verifyIntent({
       user_did: DID,
@@ -104,7 +104,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: laptop.pubHex, key_role: "owner", status: "active" },
     ]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     await expect(
       v.verifyIntent({ user_did: DID, intent: it, signature: sign(laptop.priv, it) }),
@@ -125,7 +125,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: laptop.pubHex, key_role: "owner", status: "active" },
     ]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     const out = await v.verifyIntent({
       user_did: DID,
@@ -142,7 +142,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
     const laptop = device(); // khoá duy nhất của DID
     const { urls } = mockServer([{ public_key_hex: laptop.pubHex, key_role: "owner", status: "active" }]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     // Chữ ký của khoá lạ + gợi ý khoá lạ ⇒ 404 ⇒ trượt.
     const out = await v.verifyIntent({
@@ -175,7 +175,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: laptop.pubHex, key_role: "owner", status: "active" },
     ]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, cacheTtlMs: 60_000 });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod", cacheTtlMs: 60_000 });
 
     const sigPhone = sign(phone.priv, it);
     const sigLaptop = sign(laptop.priv, it);
@@ -209,7 +209,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: laptop.pubHex, key_role: "owner", status: "active" },
     ]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, cacheTtlMs: 60_000 });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod", cacheTtlMs: 60_000 });
     const sig = sign(phone.priv, it);
 
     await expect(
@@ -228,7 +228,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: viewer.pubHex, key_role: "viewer", status: "active" },
     ]);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     const out = await v.verifyIntent({
       user_did: DID,
@@ -249,7 +249,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       )) as typeof fetch);
     const it = intent();
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     const out = await v.verifyIntent({
       user_did: DID,
@@ -267,7 +267,7 @@ describe("PhoenixKeyVerifier — nhiều thiết bị cùng một DID", () => {
       { public_key_hex: phone.pubHex, key_role: "owner", status: "active" },
       { public_key_hex: laptop.pubHex, key_role: "owner", status: "active" },
     ]);
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
     await expect(v.resolvePubkey(DID)).resolves.toBe(laptop.pubHex);
     await expect(v.resolvePubkey(DID, phone.pubHex)).resolves.toBe(phone.pubHex);
     await expect(v.resolveKey(DID, phone.pubHex)).resolves.toMatchObject({ status: "active" });

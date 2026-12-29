@@ -234,6 +234,9 @@ export { keyRoleFromClaim, keyRoleAtLeast } from "./types";
 // Fetcher (advanced — typically not needed)
 export { ERROR_CODE_MAP } from "./fetcher";
 
+export { OFFCHAIN_NETWORK_PREFIX, wrapOffchainMessage } from "./internal/offchainNetwork";
+export type { CardanoNetwork } from "./internal/offchainNetwork";
+
 export {
   EggAddressFormatError,
   encodeEnterpriseScriptAddress,

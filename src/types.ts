@@ -6,6 +6,8 @@
  * match backend Jackson convention.
  */
 
+import type { CardanoNetwork } from "./internal/offchainNetwork";
+
 // ─── Client Config ────────────────────────────────────────────────────────────
 
 export type PhoenixKeyConfig = {
@@ -40,8 +42,12 @@ export type PhoenixKeyConfig = {
    */
   sseBaseUrl?: string;
 
-  /** @default "mainnet". Cardano network — match với backend deploy. */
-  environment?: "mainnet" | "preprod";
+  /**
+   * Cardano network `apiBaseUrl` serves. Device enrollment signatures carry it,
+   * so a value that does not match the server gets them refused.
+   * @default "preprod"
+   */
+  environment?: CardanoNetwork;
 
   /**
    * @optional Reserved for Phase 4 client registration.

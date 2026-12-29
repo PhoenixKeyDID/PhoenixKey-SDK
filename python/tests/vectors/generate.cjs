@@ -164,7 +164,7 @@ async function tsCanonical(intentObj) {
   exchanges = [];
   NOW = intentObj.timestamp;
   try {
-    await new V.PhoenixKeyVerifier({ phoenixkeyApiUrl: API }).verifyIntent({
+    await new V.PhoenixKeyVerifier({ phoenixkeyApiUrl: API, network: "preprod" }).verifyIntent({
       user_did: DID,
       intent: intentObj,
       signature: "00".repeat(64),
@@ -260,6 +260,7 @@ async function runVerify(kind, c) {
   NOW = c.now ?? FIXED_NOW;
   const verifier = new V.PhoenixKeyVerifier({
     phoenixkeyApiUrl: c.api_url ?? API,
+    network: "preprod",
     ...(c.accept_legacy_envelope === undefined ? {} : { acceptLegacyEnvelope: c.accept_legacy_envelope }),
   });
   let res;

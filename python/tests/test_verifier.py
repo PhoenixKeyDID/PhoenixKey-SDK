@@ -43,7 +43,7 @@ def check_result(res, expected, reason_match=None):
 @pytest.mark.parametrize("case", _V["intent"], ids=lambda c: c["name"])
 def test_verify_intent_matches_typescript(case):
     fetch, calls = replay_fetch(case["exchanges"])
-    v = PhoenixKeyVerifier(case["api_url"], fetch=fetch, clock=lambda: case["now"])
+    v = PhoenixKeyVerifier(case["api_url"], network="preprod", fetch=fetch, clock=lambda: case["now"])
     res = v.verify_intent(
         user_did=case["user_did"],
         intent=json.loads(case["intent_json"]),
@@ -62,7 +62,7 @@ def test_verify_auth_proof_matches_typescript(case):
     kwargs = {}
     if "accept_legacy_envelope" in case:
         kwargs["accept_legacy_envelope"] = case["accept_legacy_envelope"]
-    v = PhoenixKeyVerifier(_V["meta"]["api_url"], fetch=fetch, clock=lambda: case["now"], **kwargs)
+    v = PhoenixKeyVerifier(_V["meta"]["api_url"], network="preprod", fetch=fetch, clock=lambda: case["now"], **kwargs)
     res = v.verify_auth_proof(**case["request"])
     check_result(res, case["expected"])
     assert calls == [e["url"] for e in case["exchanges"]]
@@ -118,7 +118,7 @@ def test_no_cache_by_default_means_every_verify_hits_the_server():
         n["calls"] += 1
         return HttpResponse(200, _record_body("02" + "11" * 32))
 
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=fetch)
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=fetch)
     v.resolve_key("did:a")
     v.resolve_key("did:a")
     assert n["calls"] == 2
@@ -132,7 +132,7 @@ def test_cache_is_keyed_by_did_and_key_and_expires():
         urls.append(url)
         return HttpResponse(200, _record_body("02" + "11" * 32))
 
-    v = PhoenixKeyVerifier("https://x/api/v1", cache_ttl_ms=30_000, fetch=fetch, clock=lambda: now["t"])
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", cache_ttl_ms=30_000, fetch=fetch, clock=lambda: now["t"])
     v.resolve_key("did:a")
     v.resolve_key("did:a")  # cached
     v.resolve_key("did:a", "0xAB")  # different key -> its own entry
@@ -148,7 +148,7 @@ def test_cache_is_keyed_by_did_and_key_and_expires():
 
 
 def test_missing_timestamp_fails_closed():
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=lambda u, h: pytest.fail("must not fetch"))
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=lambda u, h: pytest.fail("must not fetch"))
     res = v.verify_intent(user_did="did:a", intent={"type": "T"}, signature="00")
     assert not res.valid and res.reason == "timestamp_skew"
     res = v.verify_intent(user_did="did:a", intent={"timestamp": True}, signature="00")
@@ -159,7 +159,7 @@ def test_transport_failure_becomes_resolve_failed_not_an_exception():
     def fetch(url, headers):
         raise PhoenixKeyError(status=0, code="network_error", message="Request failed: boom")
 
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=fetch, clock=lambda: 5)
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=fetch, clock=lambda: 5)
     res = v.verify_intent(user_did="did:a", intent={"timestamp": 5}, signature="00")
     assert not res.valid and res.reason == "resolve_failed: Request failed: boom"
 
@@ -168,7 +168,7 @@ def test_resolve_key_raises_phoenixkey_error_on_404_with_key_hint():
     def fetch(url, headers):
         return HttpResponse(404, b"{}")
 
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=fetch)
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=fetch)
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:a", "ab")
     assert ei.value.status == 404 and ei.value.code == "resolve_failed"
@@ -189,7 +189,7 @@ def _serve_error(status, body):
 @pytest.mark.parametrize("message", ["", "  "])
 def test_lookup_error_with_blank_message_uses_the_fallback(message):
     body = json.dumps({"code": 3002, "message": message}).encode()
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(404, body))
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=_serve_error(404, body))
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:phoenix:aaaaaaaaaaaaa:" + "0" * 64)
     assert ei.value.raw_code == 3002
@@ -198,7 +198,7 @@ def test_lookup_error_with_blank_message_uses_the_fallback(message):
 
 def test_lookup_error_keeps_server_code_2094_and_message():
     body = json.dumps({"code": 2094, "message": _MSG_2094}).encode()
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(400, body))
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=_serve_error(400, body))
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:phoenix:aaaaaaaaaaaaa")
     assert ei.value.status == 400
@@ -209,7 +209,7 @@ def test_lookup_error_keeps_server_code_2094_and_message():
 
 def test_lookup_error_keeps_server_code_3002_and_message():
     body = json.dumps({"code": 3002, "message": _MSG_3002}).encode()
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(404, body))
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=_serve_error(404, body))
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_pubkey("did:phoenix:aaaaaaaaaaaaa:" + "0" * 64)
     assert ei.value.status == 404
@@ -220,7 +220,7 @@ def test_lookup_error_keeps_server_code_3002_and_message():
 
 def test_verify_intent_reason_carries_the_server_message():
     body = json.dumps({"code": 2094, "message": _MSG_2094}).encode()
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(400, body), clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=_serve_error(400, body), clock=lambda: 100)
     res = v.verify_intent(
         user_did="did:phoenix:aaaaaaaaaaaaa",
         intent={"type": "T", "timestamp": 100},
@@ -232,7 +232,7 @@ def test_verify_intent_reason_carries_the_server_message():
 
 def test_lookup_error_non_json_body_keeps_old_behaviour():
     # Same as before: no extra error, no invented code.
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(400, b"<html>Bad Request</html>"))
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=_serve_error(400, b"<html>Bad Request</html>"))
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:a")
     assert ei.value.status == 400
@@ -243,7 +243,7 @@ def test_lookup_error_non_json_body_keeps_old_behaviour():
 
 def test_lookup_error_json_without_numeric_code_invents_nothing():
     body = json.dumps({"code": "oops", "message": "boom"}).encode()
-    v = PhoenixKeyVerifier("https://x/api/v1", fetch=_serve_error(500, body))
+    v = PhoenixKeyVerifier("https://x/api/v1", network="preprod", fetch=_serve_error(500, body))
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:a")
     assert ei.value.status == 500
@@ -259,15 +259,15 @@ def test_resolve_pubkey_gates():
         body = json.dumps({"result": {"public_key_hex": pub, "key_role": role, "status": status}}).encode()
         return lambda url, headers: HttpResponse(200, body)
 
-    assert PhoenixKeyVerifier("https://x", fetch=serve("active")).resolve_pubkey("did:a") == pub
+    assert PhoenixKeyVerifier("https://x", network="preprod", fetch=serve("active")).resolve_pubkey("did:a") == pub
     with pytest.raises(PhoenixKeyError) as ei:
-        PhoenixKeyVerifier("https://x", fetch=serve("revoked")).resolve_pubkey("did:a")
+        PhoenixKeyVerifier("https://x", network="preprod", fetch=serve("revoked")).resolve_pubkey("did:a")
     assert ei.value.code == "key_revoked"
     with pytest.raises(PhoenixKeyError) as ei:
-        PhoenixKeyVerifier("https://x", fetch=serve("active", "viewer")).resolve_pubkey("did:a", "ab")
+        PhoenixKeyVerifier("https://x", network="preprod", fetch=serve("active", "viewer")).resolve_pubkey("did:a", "ab")
     assert ei.value.code == "key_role_not_owner"
     # role is only enforced when a specific key was asked for (same as the TS SDK)
-    assert PhoenixKeyVerifier("https://x", fetch=serve("active", "viewer")).resolve_pubkey("did:a") == pub
+    assert PhoenixKeyVerifier("https://x", network="preprod", fetch=serve("active", "viewer")).resolve_pubkey("did:a") == pub
 
 
 _NONFINITE = [float("nan"), float("inf"), float("-inf")]
@@ -276,7 +276,7 @@ _NONFINITE = [float("nan"), float("inf"), float("-inf")]
 @pytest.mark.parametrize("bad", [*_NONFINITE, "100", "NaN", None, True, [100], 100.5, -5, 2**60, 10**400])
 def test_auth_proof_unusable_timestamp_is_a_failed_result_not_an_exception(bad):
     v = PhoenixKeyVerifier(
-        "https://x", fetch=lambda u, h: pytest.fail("must not fetch"), clock=lambda: 100
+        "https://x", network="preprod", fetch=lambda u, h: pytest.fail("must not fetch"), clock=lambda: 100
     )
     res = v.verify_auth_proof(user_did="d", signature="00", challenge="c", domain="x", timestamp=bad)  # type: ignore[arg-type]
     assert res.valid is False and res.reason == "timestamp_skew" and res.user_did == "d"
@@ -290,7 +290,7 @@ def test_auth_proof_whole_number_float_timestamp_still_goes_through():
         urls.append(url)
         return HttpResponse(200, _record_body(pub))
 
-    v = PhoenixKeyVerifier("https://x", fetch=fetch, clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=fetch, clock=lambda: 100)
     res = v.verify_auth_proof(user_did="d", signature="00", challenge="c", domain="x", timestamp=100.0)  # type: ignore[arg-type]
     assert res.reason != "timestamp_skew" and len(urls) == 1
 
@@ -298,7 +298,7 @@ def test_auth_proof_whole_number_float_timestamp_still_goes_through():
 @pytest.mark.parametrize("bad", _NONFINITE)
 def test_intent_nonfinite_timestamp_is_timestamp_skew(bad):
     # abs(now - nan) > 60 is False: without an isfinite check NaN passes the gate.
-    v = PhoenixKeyVerifier("https://x", fetch=lambda u, h: pytest.fail("must not fetch"), clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=lambda u, h: pytest.fail("must not fetch"), clock=lambda: 100)
     res = v.verify_intent(user_did="did:a", intent={"type": "T", "timestamp": bad}, signature="00")
     assert res.valid is False and res.reason == "timestamp_skew"
 
@@ -307,7 +307,7 @@ def test_intent_nan_timestamp_parsed_from_json_text_is_timestamp_skew():
     # json.loads accepts the bare tokens NaN / Infinity / -Infinity.
     for token in ("NaN", "Infinity", "-Infinity"):
         intent = json.loads('{"type": "T", "timestamp": ' + token + "}")
-        v = PhoenixKeyVerifier("https://x", fetch=lambda u, h: pytest.fail("must not fetch"), clock=lambda: 100)
+        v = PhoenixKeyVerifier("https://x", network="preprod", fetch=lambda u, h: pytest.fail("must not fetch"), clock=lambda: 100)
         res = v.verify_intent(user_did="did:a", intent=intent, signature="00")
         assert res.valid is False and res.reason == "timestamp_skew", token
 
@@ -320,7 +320,7 @@ def test_intent_fractional_timestamp_inside_skew_still_goes_through():
         urls.append(url)
         return HttpResponse(404, b"{}")
 
-    v = PhoenixKeyVerifier("https://x", fetch=fetch, clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=fetch, clock=lambda: 100)
     res = v.verify_intent(user_did="did:a", intent={"timestamp": 100.5}, signature="00")
     assert res.reason != "timestamp_skew" and len(urls) == 1
 
@@ -354,7 +354,7 @@ def test_default_transport_over_real_http():
     t.start()
     try:
         base = f"http://127.0.0.1:{srv.server_port}/api/v1"
-        v = PhoenixKeyVerifier(base, timeout=5)
+        v = PhoenixKeyVerifier(base, network="preprod", timeout=5)
         key = v.resolve_key("did:phoenix:abc", "0xAB")
         assert key.public_key_hex == "02" + "44" * 32 and key.status == "active"
         assert _Handler.seen[0] == ("/api/v1/identity/did%3Aphoenix%3Aabc/pubkey?key=ab", "application/json")
@@ -367,13 +367,13 @@ def test_default_transport_over_real_http():
 
 
 def test_default_transport_refuses_non_http_schemes():
-    v = PhoenixKeyVerifier("file:///etc", timeout=1)
+    v = PhoenixKeyVerifier("file:///etc", network="preprod", timeout=1)
     res = v.verify_auth_proof(user_did="d", signature="00", challenge="c", domain="x", timestamp=int(__import__("time").time()))
     assert not res.valid and res.reason.startswith("resolve_failed:")
 
 
 def test_default_transport_reports_connection_refused_as_status_zero():
-    v = PhoenixKeyVerifier("http://127.0.0.1:9", timeout=1)  # discard port: nothing listens
+    v = PhoenixKeyVerifier("http://127.0.0.1:9", network="preprod", timeout=1)  # discard port: nothing listens
     with pytest.raises(PhoenixKeyError) as ei:
         v.resolve_key("did:a")
     assert ei.value.status == 0 and ei.value.code == "network_error"
@@ -400,7 +400,7 @@ def test_envelope_encodes_surrogates_like_text_encoder():
 def test_auth_proof_lone_surrogate_is_a_failed_result_not_an_exception(field, legacy):
     pub = "02" + "33" * 32
     v = PhoenixKeyVerifier(
-        "https://x",
+        "https://x", network="preprod",
         fetch=lambda u, h: HttpResponse(200, _record_body(pub)),
         clock=lambda: 100,
         accept_legacy_envelope=legacy,
@@ -413,7 +413,7 @@ def test_auth_proof_lone_surrogate_is_a_failed_result_not_an_exception(field, le
 @pytest.mark.parametrize("sig", [None, 123, b"00" * 64, ["00"]])
 def test_auth_proof_non_string_signature_is_verify_failed_not_an_exception(sig):
     pub = "02" + "33" * 32
-    v = PhoenixKeyVerifier("https://x", fetch=lambda u, h: HttpResponse(200, _record_body(pub)), clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=lambda u, h: HttpResponse(200, _record_body(pub)), clock=lambda: 100)
     res = v.verify_auth_proof(user_did="d", signature=sig, challenge="c", domain="x", timestamp=100)  # type: ignore[arg-type]
     assert res.valid is False and res.reason is not None and res.reason.startswith("verify_failed:")
 
@@ -430,7 +430,7 @@ def test_auth_proof_non_string_signature_is_verify_failed_not_an_exception(sig):
     ids=["nan", "deep"],
 )
 def test_pubkey_lookup_body_parsed_strictly(body):
-    v = PhoenixKeyVerifier("https://x", fetch=lambda u, h: HttpResponse(200, body), clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=lambda u, h: HttpResponse(200, body), clock=lambda: 100)
     res = v.verify_auth_proof(user_did="d", signature="00" * 64, challenge="c", domain="x", timestamp=100)
     assert res.valid is False and res.reason is not None and res.reason.startswith("resolve_failed:")
 
@@ -450,7 +450,7 @@ def _verifier_with_key(calls=None):
             calls.append(url)
         return HttpResponse(200, _record_body(_PUB))
 
-    return PhoenixKeyVerifier("https://x", fetch=fetch, clock=lambda: 100)
+    return PhoenixKeyVerifier("https://x", network="preprod", fetch=fetch, clock=lambda: 100)
 
 
 @pytest.mark.parametrize("legacy", [True, False])
@@ -459,7 +459,7 @@ def _verifier_with_key(calls=None):
 def test_auth_proof_non_string_field_is_verify_failed_not_an_exception(field, bad, legacy):
     calls: list[str] = []
     v = PhoenixKeyVerifier(
-        "https://x",
+        "https://x", network="preprod",
         fetch=lambda u, h: calls.append(u) or HttpResponse(200, _record_body(_PUB)),
         clock=lambda: 100,
         accept_legacy_envelope=legacy,
@@ -580,7 +580,7 @@ def _signed_intent_verifier(intent):
     key = ec.generate_private_key(ec.SECP256R1())
     pub = key.public_key().public_bytes(Encoding.X962, PublicFormat.CompressedPoint).hex()
     sig = key.sign(canonical_json_bytes(intent), ec.ECDSA(hashes.SHA256())).hex()
-    v = PhoenixKeyVerifier("https://x", fetch=lambda u, h: HttpResponse(200, _record_body(pub)), clock=lambda: 100)
+    v = PhoenixKeyVerifier("https://x", network="preprod", fetch=lambda u, h: HttpResponse(200, _record_body(pub)), clock=lambda: 100)
     return v, sig
 
 
@@ -678,7 +678,7 @@ def test_resolve_joins_a_split_surrogate_pair_in_user_did_like_encode_uri_compon
 def test_resolve_joins_a_split_surrogate_pair_in_public_key_hex_like_encode_uri_component():
     calls: list[str] = []
     v = PhoenixKeyVerifier(
-        "https://x",
+        "https://x", network="preprod",
         fetch=lambda u, h: calls.append(u) or HttpResponse(200, _record_body(_PUB)),
         clock=lambda: 100,
         cache_ttl_ms=30_000,
@@ -718,7 +718,7 @@ def _legacy_case():
 def test_default_rejects_legacy_envelope():
     case = _legacy_case()
     fetch, _ = replay_fetch(case["exchanges"])
-    v = PhoenixKeyVerifier(_V["meta"]["api_url"], fetch=fetch, clock=lambda: case["now"])
+    v = PhoenixKeyVerifier(_V["meta"]["api_url"], network="preprod", fetch=fetch, clock=lambda: case["now"])
     res = v.verify_auth_proof(**case["request"])
     assert res.valid is False and res.envelope is None
 
@@ -727,7 +727,7 @@ def test_explicit_true_accepts_legacy_envelope():
     case = _legacy_case()
     fetch, _ = replay_fetch(case["exchanges"])
     v = PhoenixKeyVerifier(
-        _V["meta"]["api_url"], fetch=fetch, clock=lambda: case["now"], accept_legacy_envelope=True
+        _V["meta"]["api_url"], network="preprod", fetch=fetch, clock=lambda: case["now"], accept_legacy_envelope=True
     )
     res = v.verify_auth_proof(**case["request"])
     assert res.valid is True and res.envelope == "legacy"
