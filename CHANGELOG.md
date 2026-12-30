@@ -18,6 +18,9 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Sửa
 
+- `client.enrollment.getOffer()` ký theo khuôn V2: thêm giờ ký, gửi ở header `X-Device-Signed-At`. Chữ ký hỏi trạng thái bị chép lại hết dùng được sau 120 giây; trước đây dùng được mãi. Thiết bị có đồng hồ lệch quá 120 giây nhận lỗi `device_offer_invalid`; lệnh `phoenixkey device` nhắc kiểm đồng hồ khi gặp lỗi này.
+- `client.enrollment.reject()` nhận `{ offerId, ownerDid }` thay cho chuỗi `offerId`, và ký cả `ownerDid`: lời từ chối chỉ có hiệu lực với đúng chủ mà thiết bị đã thấy. Gọi theo dạng cũ thì ném lỗi trước khi ký. Số minor tăng vì lý do này.
+- `DEVICE_OFFER_POLL_PREFIX`, `DEVICE_OFFER_REJECT_PREFIX` nay là nhãn `_V2:`. Mã tự dựng thông điệp bằng hai hằng này phải thêm trường `signed_at`, `owner_did`.
 - `LoginSessionStatus.status` thêm `awaiting_completion`, `consumed`; thêm trường `app_token`. Mã TypeScript có `switch` phủ hết các trạng thái cần thêm hai nhánh này. Số minor tăng vì lý do này.
 - `PhoenixKeyVerifier` (TypeScript và Python): đặt `phoenixkeyApiUrl` khác địa chỉ mặc định thì phải khai `network`, nếu không hàm dựng ném `verifier_network_required`. Trước đây không có trường này; nếu để mặc định `preprod`, bên trỏ vào máy chủ mainnet sẽ thấy mọi chữ ký đúng đều bị từ chối. Bên đang tự đặt địa chỉ phải thêm `network`. Số minor tăng vì lý do này.
 - `environment` mặc định là `"preprod"`, trước đây là `"mainnet"`. Trước bản này giá trị đó chưa ảnh hưởng gì; nay `client.enrollment` ký theo nó. Ứng dụng đang gọi máy chủ Preprod mà ghi `environment: "mainnet"`, như mẫu cũ trong `README.md`, phải đổi thành `"preprod"`, nếu không lời xin ghép thiết bị bị từ chối.
