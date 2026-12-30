@@ -162,7 +162,7 @@ without a controller key has an empty `assertionMethod`, and `#device-key` takes
 capability relationships. The numeric codes for signature purposes and key algorithms are in
 [`signature-codes.md`](./signature-codes.md).
 
-Non-human DIDs (OrgDID, DeviceDID, etc.) use the same structure with the owner's DID as `controller` and method-appropriate verification methods. A DID with no key of its own, such as an OrgDID, has no `verificationMethod` or `authentication`, and its `assertionMethod` is empty; for an OrgDID governed by a signature threshold, `capabilityInvocation` lists the member DIDs. Full examples: https://phoenixkey.me/did-method/v1/examples
+Non-human DIDs (OrgDID, DeviceDID, etc.) use the same structure with the owner's DID as `controller` (an OrgDID governed by a signature threshold is its own `controller`) and method-appropriate verification methods. A DID with no key of its own, such as an OrgDID, has no `verificationMethod` or `authentication`, and its `assertionMethod` is empty; for an OrgDID governed by a signature threshold, `capabilityInvocation` lists the member DIDs and `authorityThreshold` gives how many distinct members must sign. Full examples: https://phoenixkey.me/did-method/v1/examples
 
 > **Network note.** The `serviceEndpoint.network` value `cardano:mainnet` above is the
 > production target. The current PhoenixKey deployment runs on Cardano **testnet

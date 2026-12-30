@@ -110,12 +110,14 @@ describe("ResolverModule — tuyến đường + Accept", () => {
       controller: DID,
       assertionMethod: [],
       capabilityInvocation: members,
+      authorityThreshold: 2,
     };
     mockRaw(200, envelope({ didDocument: org }));
     const res = await mod().resolve(DID);
     expect(isResolved(res)).toBe(true);
     expect(res.didDocument!.verificationMethod).toBeUndefined();
     expect(res.didDocument!.capabilityInvocation).toEqual(members);
+    expect(res.didDocument!.authorityThreshold).toBe(2);
   });
 
   it("getJwks hits /.well-known/jwks.json", async () => {
