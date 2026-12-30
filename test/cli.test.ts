@@ -264,12 +264,13 @@ describe("device enroll", () => {
     expect(server.calls.filter((c) => c.endsWith("/confirm"))).toHaveLength(1);
   });
 
-  it.each([-130, 130])("says to check the clock when it is %i seconds off", async (skew) => {
+  it.each([-180, -130, 130, 180])("says to check the clock when it is %i seconds off", async (skew) => {
     server.skewSeconds = skew;
     server.onPoll = claimedBy(OWNER);
     expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.failed);
     expect(server.device).toBeNull();
-    expect(err).toContain("Check that its clock is right");
+    expect(err).toContain("wrong by more than two minutes");
+    expect(err).not.toContain("five minutes");
   });
 
   it("asks once: a refusal the server did not hear is sent again, not asked again", async () => {

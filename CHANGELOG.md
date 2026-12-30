@@ -18,7 +18,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Sửa
 
-- `client.enrollment.getOffer()` ký theo khuôn V2: thêm giờ ký, gửi ở header `X-Device-Signed-At`. Chữ ký hỏi trạng thái bị chép lại hết dùng được sau 120 giây; trước đây dùng được mãi. Thiết bị có đồng hồ lệch quá 120 giây nhận lỗi `device_offer_invalid`; lệnh `phoenixkey device` nhắc kiểm đồng hồ khi gặp lỗi này.
+- `client.enrollment.getOffer()` ký theo khuôn V2: thêm giờ ký, gửi ở header `X-Device-Signed-At`. Máy chủ chỉ nhận chữ ký hỏi trạng thái khi giờ ký lệch giờ máy chủ không quá 120 giây, nên chữ ký bị chép lại hết dùng được sau khoảng đó; trước đây dùng được mãi. Thiết bị có đồng hồ lệch quá 120 giây nhận lỗi `device_offer_invalid`; lệnh `phoenixkey device` nhắc kiểm đồng hồ khi gặp lỗi này.
 - `client.enrollment.reject()` nhận `{ offerId, ownerDid }` thay cho chuỗi `offerId`, và ký cả `ownerDid`: lời từ chối chỉ có hiệu lực với đúng chủ mà thiết bị đã thấy. Gọi theo dạng cũ thì ném lỗi trước khi ký. Số minor tăng vì lý do này.
 - `DEVICE_OFFER_POLL_PREFIX`, `DEVICE_OFFER_REJECT_PREFIX` nay là nhãn `_V2:`. Mã tự dựng thông điệp bằng hai hằng này phải thêm trường `signed_at`, `owner_did`.
 - `LoginSessionStatus.status` thêm `awaiting_completion`, `consumed`; thêm trường `app_token`. Mã TypeScript có `switch` phủ hết các trạng thái cần thêm hai nhánh này. Số minor tăng vì lý do này.

@@ -328,7 +328,9 @@ export class DeviceEnrollmentModule {
    *
    * Each call signs the current time, so a captured signature stops working.
    * The server refuses (`device_offer_invalid`) when this machine's clock is
-   * more than 120 seconds away from its own.
+   * more than 120 seconds away from its own. The time is taken before
+   * `signer.sign()`, so a signer that waits longer than that for someone to
+   * touch it is refused as well.
    */
   async getOffer(signer: DeviceSigner, offerId: string): Promise<DeviceEnrollmentStatus> {
     const signedAt = String(nowSeconds());

@@ -108,12 +108,7 @@ export async function enrollDevice(
       if (!isPhoenixDid(confirmed.device_did)) throw new Error("Server confirmed this machine without a DeviceDID");
       return { outcome: "enrolled", deviceDid: confirmed.device_did, ownerDid: accepted };
     } catch (err) {
-      if (!isTransient(err)) {
-        if (err instanceof PhoenixKeyError && err.code === "device_offer_invalid") {
-          io.info("The server refused this machine's signature. Check that its clock is right to within two minutes.");
-        }
-        throw err;
-      }
+      if (!isTransient(err)) throw err;
       nextPollMs = Math.min(nextPollMs * 2, 30_000);
       io.info(`No usable answer from the server (${printable((err as Error).message)}); trying again.`);
     }
