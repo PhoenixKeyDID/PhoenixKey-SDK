@@ -342,7 +342,15 @@ export type W3CDIDDocument = {
   "@context": string[];
   id: string;
   controller: string;
-  verificationMethod: Array<{
+  /**
+   * Vắng mặt khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá), hoặc khi mọi
+   * khoá của nó đã bị thu hồi, ví dụ ngay sau khôi phục. `authentication` và
+   * `capabilityInvocation` cũng có thể vắng khi đó. Không có khoá thì từ chối chữ ký. Khoá bị
+   * thu hồi thì có thể tra lại sau; OrgDID không bao giờ có khoá riêng, quyền ký nằm ở
+   * `controller` (tổ chức một chủ) hoặc ở `capabilityInvocation` (tổ chức ký theo ngưỡng).
+   * Vắng không có nghĩa là DID đã vô hiệu: xem `isDeactivated` ở `./resolver`.
+   */
+  verificationMethod?: Array<{
     id: string;
     type: string;
     controller: string;
@@ -353,9 +361,25 @@ export type W3CDIDDocument = {
      */
     publicKeyMultibase: string;
   }>;
-  authentication: string[];
-  assertionMethod: string[];
-  capabilityInvocation: string[];
+  authentication?: string[];
+  /**
+   * Mảng rỗng nghĩa là không có khoá nào để kiểm chứng chỉ do DID này cấp. Máy chủ bản cũ,
+   * trước PhoenixKey-Database#1271, bỏ hẳn trường này ở tài liệu không khoá; vắng thì hiểu
+   * như mảng rỗng.
+   */
+  assertionMethod?: string[];
+  /**
+   * Thường là id khoá trong `verificationMethod`. Với OrgDID ký theo ngưỡng, đây là DID của
+   * các thành viên, không phải id khoá: tra tài liệu của từng thành viên để lấy khoá, và chỉ
+   * chấp nhận khi đủ {@link authorityThreshold} thành viên khác nhau đã ký.
+   */
+  capabilityInvocation?: string[];
+  /**
+   * Số thành viên tối thiểu phải cùng ký, chỉ có ở OrgDID ký theo ngưỡng. Một chữ ký đúng
+   * không đủ khi số này lớn hơn 1. `capabilityInvocation` mang DID mà thiếu trường này thì từ
+   * chối, đừng coi như ngưỡng bằng 1.
+   */
+  authorityThreshold?: number;
   created?: string;
   updated?: string | null;
 };
