@@ -100,10 +100,13 @@ describe("startSameDevice", () => {
   });
 
   it.each([
-    ["cannot be read", () => Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      get: () => { throw new Error("SecurityError"); },
-    }), "same_device_storage_unavailable"],
+    // `window` riêng, không gắn hàm đọc lên `globalThis`: trên Node 26, trong môi trường kiểm của jest, hàm đọc
+    // ném lỗi gắn cho `localStorage` ở đó không ném, nên ca này ra nhầm `same_device_browser_only`.
+    ["cannot be read", () => {
+      (globalThis as Record<string, unknown>).window = {
+        get localStorage() { throw new Error("SecurityError"); },
+      };
+    }, "same_device_storage_unavailable"],
     ["cannot be written", () => {
       localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
     }, "same_device_storage_unavailable"],
