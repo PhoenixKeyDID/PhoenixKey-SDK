@@ -25,8 +25,8 @@ import { canonicalMessage } from "./internal/canonicalMessage";
 import { assertCardanoNetwork, wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
 
 export const DEVICE_POP_PREFIX = "PHOENIXKEY_DEVICE_POP_V1:";
-export const DEVICE_OFFER_POLL_PREFIX = "PHOENIXKEY_DEVICE_OFFER_POLL_V1:";
-export const DEVICE_OFFER_REJECT_PREFIX = "PHOENIXKEY_DEVICE_OFFER_REJECT_V1:";
+export const DEVICE_OFFER_POLL_PREFIX = "PHOENIXKEY_DEVICE_OFFER_POLL_V2:";
+export const DEVICE_OFFER_REJECT_PREFIX = "PHOENIXKEY_DEVICE_OFFER_REJECT_V2:";
 export const DEVICE_LOOKUP_PREFIX = "PHOENIXKEY_DEVICE_LOOKUP:";
 export const CHILD_DID_CREATE_PREFIX = "PHOENIXKEY_CHILD_DID_CREATE:";
 /** Hashed locally on both sides, never signed and never sent to the server. */
@@ -323,14 +323,26 @@ export class DeviceEnrollmentModule {
     };
   }
 
-  /** Current state of an offer, readable only with the key that made it. */
+  /**
+   * Current state of an offer, readable only with the key that made it.
+   *
+   * Each call signs the current time, so a captured signature stops working.
+   * The server refuses (`device_offer_invalid`) when this machine's clock is
+   * more than 120 seconds away from its own. The time is taken before
+   * `signer.sign()`, so a signer that waits longer than that for someone to
+   * touch it is refused as well.
+   */
   async getOffer(signer: DeviceSigner, offerId: string): Promise<DeviceEnrollmentStatus> {
+    const signedAt = String(nowSeconds());
     const signature = await signer.sign(
-      wrapOffchainMessage(this.network, canonicalMessage(DEVICE_OFFER_POLL_PREFIX, [offerId])),
+      wrapOffchainMessage(this.network, canonicalMessage(DEVICE_OFFER_POLL_PREFIX, [offerId, signedAt])),
     );
     return this.fetch<DeviceEnrollmentStatus>(
       `/device/enrollment-offers/${encodeURIComponent(offerId)}`,
-      { method: "GET", headers: { "X-Device-Signature": signature } } as FetchOptions,
+      {
+        method: "GET",
+        headers: { "X-Device-Signature": signature, "X-Device-Signed-At": signedAt },
+      } as FetchOptions,
     );
   }
 
@@ -362,12 +374,23 @@ export class DeviceEnrollmentModule {
     );
   }
 
-  /** Refuses the owner who claimed the offer. Final: a new offer is needed afterwards. */
-  async reject(signer: DeviceSigner, offerId: string): Promise<void> {
+  /**
+   * Refuses the owner who claimed the offer. Final: a new offer is needed
+   * afterwards. `ownerDid` is signed: pass the `owner_did` that `getOffer`
+   * returned and you decided to refuse.
+   */
+  async reject(signer: DeviceSigner, offer: { offerId: string; ownerDid: string }): Promise<void> {
+    // Plain JavaScript callers of the older `reject(signer, offerId)` get no type error.
+    if (!offer?.offerId || !offer.ownerDid) {
+      throw new Error("Device enrollment: reject needs { offerId, ownerDid }");
+    }
     const signature = await signer.sign(
-      wrapOffchainMessage(this.network, canonicalMessage(DEVICE_OFFER_REJECT_PREFIX, [offerId])),
+      wrapOffchainMessage(
+        this.network,
+        canonicalMessage(DEVICE_OFFER_REJECT_PREFIX, [offer.offerId, offer.ownerDid]),
+      ),
     );
-    await this.fetch(`/device/enrollment-offers/${encodeURIComponent(offerId)}/reject`, {
+    await this.fetch(`/device/enrollment-offers/${encodeURIComponent(offer.offerId)}/reject`, {
       method: "POST",
       headers: { "X-Device-Signature": signature },
     } as FetchOptions);

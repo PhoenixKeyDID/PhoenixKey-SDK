@@ -185,10 +185,12 @@ Khi chủ là tổ chức ký theo ngưỡng, `proposal_id` đứng ở chỗ `n
 | Bước | Tiền tố | Các trường |
 |---|---|---|
 | `POST /device/enrollment-offers` | `PHOENIXKEY_DEVICE_POP_V1:` | `""` (chưa có chủ), `"device"`, `device_class`, `key_type`, `device_pubkey`, `""` (chưa có mã), `nonce`, `expires_at` |
-| Hỏi trạng thái (header `X-Device-Signature`) | `PHOENIXKEY_DEVICE_OFFER_POLL_V1:` | `offer_id` |
+| Hỏi trạng thái (header `X-Device-Signature`, `X-Device-Signed-At`) | `PHOENIXKEY_DEVICE_OFFER_POLL_V2:` | `offer_id`, `signed_at` |
 | `POST /device/enrollment-offers/{offer_id}/confirm` | `PHOENIXKEY_DEVICE_POP_V1:` | `owner_did` của người đã nhận thiết bị, `"device"`, `device_class`, `key_type`, `device_pubkey`, `offer_id`, `nonce`, `expires_at` |
 
-Thiết bị từ chối người đã nhận: `POST /device/enrollment-offers/{offer_id}/reject`, header `X-Device-Signature` ký `PHOENIXKEY_DEVICE_OFFER_REJECT_V1:` với một trường `offer_id`.
+Thiết bị từ chối người đã nhận: `POST /device/enrollment-offers/{offer_id}/reject`, header `X-Device-Signature` ký `PHOENIXKEY_DEVICE_OFFER_REJECT_V2:` với hai trường `offer_id`, `owner_did` (chủ đã nhận, đọc từ lượt hỏi trạng thái).
+
+`signed_at` là giây Unix viết thập phân, đúng giá trị gửi ở header `X-Device-Signed-At`. Máy chủ từ chối (mã `5320`) khi giá trị này lệch giờ của nó quá 120 giây, nên mỗi lượt hỏi phải ký lại và đồng hồ của thiết bị phải đúng.
 
 **Nội dung mã QR và mã đối chiếu.** SDK dựng và đọc bằng `buildDeviceEnrollmentLink`, `parseDeviceEnrollmentLink`, `deviceEnrollmentCheckCode`; ứng dụng viết bằng ngôn ngữ khác theo đúng mẫu này:
 

@@ -263,10 +263,10 @@ function isSafeApi(address: string): boolean {
 
 function explain(err: unknown): string {
   if (err instanceof PhoenixKeyError) {
-    const clock =
-      err.code === "device_offer_invalid" || err.code === "device_lookup_proof_invalid"
-        ? "\nIf this machine's clock is wrong by more than five minutes, set it and try again."
-        : "";
+    // Asking about an offer is refused past 2 minutes of clock error, looking a device up past 5.
+    const limit =
+      err.code === "device_offer_invalid" ? "two" : err.code === "device_lookup_proof_invalid" ? "five" : null;
+    const clock = limit ? `\nIf this machine's clock is wrong by more than ${limit} minutes, set it and try again.` : "";
     return `Server refused: ${printable(err.message)} (${err.rawCode ?? err.code})${clock}`;
   }
   if (err instanceof KeyFileError) return err.message;

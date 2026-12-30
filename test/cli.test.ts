@@ -35,7 +35,13 @@ class Server {
   onPoll: (poll: number, offer: Offer) => void = () => {};
   /** Returns a response instead of the normal one. */
   intercept: (route: string) => Response | null = () => null;
+  /** How far this server's clock runs ahead of the machine's. */
+  skewSeconds = 0;
   private polls = 0;
+
+  private clockSeconds(): number {
+    return Math.floor(Date.now() / 1000) + this.skewSeconds;
+  }
 
   private bound(message: Uint8Array): Uint8Array {
     if (this.network === "preprod") return message;
@@ -75,7 +81,12 @@ class Server {
       return this.ok({ offer_id: OFFER, short_code: "123", expires_at: new Date(Date.now() + 600_000).toISOString() });
     }
     if (route === "GET /device/enrollment-offers/{id}") {
-      if (!ed25519.verify(header, this.bound(canonicalMessage("PHOENIXKEY_DEVICE_OFFER_POLL_V1:", [OFFER])), this.offer!.pub)) {
+      const signedAt = (init.headers as Record<string, string>)["X-Device-Signed-At"]!;
+      const message = canonicalMessage("PHOENIXKEY_DEVICE_OFFER_POLL_V2:", [OFFER, signedAt]);
+      if (
+        Math.abs(Number(signedAt) - this.clockSeconds()) > 120 ||
+        !ed25519.verify(header, this.bound(message), this.offer!.pub)
+      ) {
         return Server.error(400, 5320);
       }
       this.onPoll(++this.polls, this.offer!);
@@ -107,7 +118,7 @@ class Server {
     if (route === "POST /device/enrollment-offers/{id}/reject") {
       const cut = this.intercept(route);
       if (cut) return cut;
-      if (!ed25519.verify(header, this.bound(canonicalMessage("PHOENIXKEY_DEVICE_OFFER_REJECT_V1:", [OFFER])), this.offer!.pub)) {
+      if (!ed25519.verify(header, this.bound(canonicalMessage("PHOENIXKEY_DEVICE_OFFER_REJECT_V2:", [OFFER, this.offer!.owner!])), this.offer!.pub)) {
         return Server.error(400, 5320);
       }
       this.offer!.status = "rejected";
@@ -251,6 +262,15 @@ describe("device enroll", () => {
     server.intercept = (route) => (route.endsWith("/confirm") ? Server.error(502, 9999) : null);
     expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.ok);
     expect(server.calls.filter((c) => c.endsWith("/confirm"))).toHaveLength(1);
+  });
+
+  it.each([-180, -130, 130, 180])("says to check the clock when it is %i seconds off", async (skew) => {
+    server.skewSeconds = skew;
+    server.onPoll = claimedBy(OWNER);
+    expect(await cli(["device", "enroll", "--owner", OWNER])).toBe(EXIT.failed);
+    expect(server.device).toBeNull();
+    expect(err).toContain("wrong by more than two minutes");
+    expect(err).not.toContain("five minutes");
   });
 
   it("asks once: a refusal the server did not hear is sent again, not asked again", async () => {

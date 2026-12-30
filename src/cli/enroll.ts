@@ -92,8 +92,9 @@ export async function enrollDevice(
         else refused = state.owner_did;
       }
       if (accepted === undefined) {
-        await api.reject(signer, offer.offerId);
-        return { outcome: "refused", ownerDid: refused ?? state.owner_did };
+        const ownerDid = refused ?? state.owner_did;
+        await api.reject(signer, { offerId: offer.offerId, ownerDid });
+        return { outcome: "refused", ownerDid };
       }
 
       const confirmed = await api.confirm(signer, {

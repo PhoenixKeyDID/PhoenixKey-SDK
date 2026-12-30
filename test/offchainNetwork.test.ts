@@ -324,9 +324,11 @@ describe("DeviceEnrollmentModule", () => {
     sign: (m) => (signed.push(bytesToHex(m)), "00".repeat(64)),
   };
 
+  let headers: Record<string, string>;
   beforeEach(() => {
     signed = [];
     jest.spyOn(globalThis, "fetch").mockImplementation((async (_url: string, init: RequestInit) => {
+      headers = init.headers as Record<string, string>;
       sent = init.body ? JSON.parse(String(init.body)) : {};
       return new Response(
         JSON.stringify({ code: 1000, result: { offer_id: OFFER, expires_at: "2027-01-01T00:00:00Z" } }),
@@ -338,15 +340,21 @@ describe("DeviceEnrollmentModule", () => {
     canonicalMessage("PHOENIXKEY_DEVICE_POP_V1:", [
       owner, "device", "server", "ed25519", publicKeyHex, offer, sent.nonce, String(sent.expires_at),
     ]);
+  const poll = (): Uint8Array =>
+    canonicalMessage("PHOENIXKEY_DEVICE_OFFER_POLL_V2:", [OFFER, headers["X-Device-Signed-At"]!]);
   const calls: Array<[string, (m: DeviceEnrollmentModule) => Promise<unknown>, () => Uint8Array]> = [
     ["createOffer", (m) => m.createOffer(signer, "server"), () => pop("", "")],
-    ["getOffer", (m) => m.getOffer(signer, OFFER), () => canonicalMessage("PHOENIXKEY_DEVICE_OFFER_POLL_V1:", [OFFER])],
+    ["getOffer", (m) => m.getOffer(signer, OFFER), poll],
     [
       "confirm",
       (m) => m.confirm(signer, { offerId: OFFER, deviceClass: "server", ownerDid: DID }),
       () => pop(DID, OFFER),
     ],
-    ["reject", (m) => m.reject(signer, OFFER), () => canonicalMessage("PHOENIXKEY_DEVICE_OFFER_REJECT_V1:", [OFFER])],
+    [
+      "reject",
+      (m) => m.reject(signer, { offerId: OFFER, ownerDid: DID }),
+      () => canonicalMessage("PHOENIXKEY_DEVICE_OFFER_REJECT_V2:", [OFFER, DID]),
+    ],
     [
       "lookup",
       (m) => m.lookup(signer),
@@ -371,8 +379,27 @@ describe("DeviceEnrollmentModule", () => {
   it.each([undefined, ...NETWORKS])("client with environment %s passes it on", async (environment) => {
     const client = new PhoenixKeyClient({ appId: "a", appName: "A", domain: "a.example", apiBaseUrl: API, environment });
     await client.enrollment.getOffer(signer, OFFER);
-    expect(signed).toEqual([
-      bound(environment ?? "preprod", canonicalMessage("PHOENIXKEY_DEVICE_OFFER_POLL_V1:", [OFFER])),
-    ]);
+    expect(signed).toEqual([bound(environment ?? "preprod", poll())]);
   });
+
+  it("getOffer signs the time of each call, in whole seconds", async () => {
+    const now = jest.spyOn(Date, "now");
+    const enrollment = new DeviceEnrollmentModule(API);
+    for (const [ms, signedAt] of [[1_800_000_000_999, "1800000000"], [1_800_000_003_000, "1800000003"]] as const) {
+      now.mockReturnValue(ms);
+      await enrollment.getOffer(signer, OFFER);
+      expect(headers["X-Device-Signed-At"]).toBe(signedAt);
+    }
+    now.mockRestore();
+    expect(signed[0]).not.toEqual(signed[1]);
+  });
+
+  it.each([OFFER, { offerId: OFFER }, { offerId: OFFER, ownerDid: "" }, { ownerDid: DID }, undefined])(
+    "reject signs nothing without an offer and an owner: %j",
+    async (offer) => {
+      await expect(new DeviceEnrollmentModule(API).reject(signer, offer as never)).rejects.toThrow("offerId, ownerDid");
+      expect(signed).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 });

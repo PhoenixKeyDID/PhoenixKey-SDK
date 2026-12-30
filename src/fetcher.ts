@@ -111,7 +111,7 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   5101: "cardano_tx_failed",
   5102: "cardano_resolve_failed",
   // Ghép thiết bị không màn hình (`/device/enrollment-offers`, `/device/lookup`).
-  // 5320 gộp hai lý do: mã lời ghép không tồn tại, hoặc chữ ký thiết bị sai.
+  // 5320 gộp ba lý do: mã lời ghép không tồn tại, chữ ký thiết bị sai, hoặc giờ ký lệch giờ máy chủ quá 120 giây.
   5320: "device_offer_invalid",
   5321: "device_offer_expired",
   5322: "device_revoked",
