@@ -18,7 +18,7 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ### Sửa
 
-- Kiểu `W3CDIDDocument`: `verificationMethod`, `authentication`, `capabilityInvocation` nay là tuỳ chọn. Máy chủ bỏ hẳn các trường này khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá) hoặc chưa có khoá đang dùng, nên mã đọc thẳng `verificationMethod[0]` hỏng lúc chạy. Mã TypeScript ở chế độ chặt phải xử lý ca vắng. Số minor tăng vì lý do này.
+- Kiểu `W3CDIDDocument`: `verificationMethod`, `authentication`, `capabilityInvocation` nay là tuỳ chọn. Máy chủ bỏ hẳn các trường này khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá) hoặc khi mọi khoá của nó đã bị thu hồi, ví dụ ngay sau khôi phục. Riêng OrgDID ký theo ngưỡng vẫn có `capabilityInvocation`, mang DID của các thành viên chứ không phải id khoá. Vì vậy mã đọc thẳng `verificationMethod[0]` hỏng lúc chạy. Mã TypeScript ở chế độ chặt phải xử lý ca vắng. Số minor tăng vì lý do này.
 - `client.enrollment.getOffer()` ký theo khuôn V2: thêm giờ ký, gửi ở header `X-Device-Signed-At`. Máy chủ chỉ nhận chữ ký hỏi trạng thái khi giờ ký lệch giờ máy chủ không quá 120 giây, nên chữ ký bị chép lại hết dùng được sau khoảng đó; trước đây dùng được mãi. Thiết bị có đồng hồ lệch quá 120 giây nhận lỗi `device_offer_invalid`; lệnh `phoenixkey device` nhắc kiểm đồng hồ khi gặp lỗi này.
 - `client.enrollment.reject()` nhận `{ offerId, ownerDid }` thay cho chuỗi `offerId`, và ký cả `ownerDid`: lời từ chối chỉ có hiệu lực với đúng chủ mà thiết bị đã thấy. Gọi theo dạng cũ thì ném lỗi trước khi ký. Số minor tăng vì lý do này.
 - `DEVICE_OFFER_POLL_PREFIX`, `DEVICE_OFFER_REJECT_PREFIX` nay là nhãn `_V2:`. Mã tự dựng thông điệp bằng hai hằng này phải thêm trường `signed_at`, `owner_did`.

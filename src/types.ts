@@ -343,9 +343,10 @@ export type W3CDIDDocument = {
   id: string;
   controller: string;
   /**
-   * Vắng mặt khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá) hoặc chưa có
-   * khoá đang dùng trong sổ. `authentication` và `capabilityInvocation` cũng có thể vắng khi đó.
-   * Vắng không có nghĩa là DID đã vô hiệu: xem `isDeactivated` ở `./resolver`.
+   * Vắng mặt khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá), hoặc khi mọi
+   * khoá của nó đã bị thu hồi, ví dụ ngay sau khôi phục. `authentication` và
+   * `capabilityInvocation` cũng có thể vắng khi đó. Gặp ca này thì từ chối chữ ký và tra lại
+   * sau; vắng không có nghĩa là DID đã vô hiệu: xem `isDeactivated` ở `./resolver`.
    */
   verificationMethod?: Array<{
     id: string;
@@ -359,8 +360,15 @@ export type W3CDIDDocument = {
     publicKeyMultibase: string;
   }>;
   authentication?: string[];
-  /** Luôn có. Mảng rỗng nghĩa là không có khoá nào để kiểm chứng chỉ do DID này cấp. */
+  /**
+   * Luôn có. Mảng rỗng nghĩa là không có khoá nào để kiểm chứng chỉ do DID này cấp.
+   * (Máy chủ dựng trước 2026-12-30 bỏ trường này ở tài liệu không khoá.)
+   */
   assertionMethod: string[];
+  /**
+   * Thường là id khoá trong `verificationMethod`. Với OrgDID ký theo ngưỡng, đây là DID của
+   * các thành viên, không phải id khoá: tra tài liệu của từng thành viên để lấy khoá.
+   */
   capabilityInvocation?: string[];
   created?: string;
   updated?: string | null;

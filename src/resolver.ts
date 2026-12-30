@@ -178,7 +178,9 @@ export class ResolverModule {
    * ```ts
    * const res = await client.resolver.resolve(did);
    * if (isResolved(res)) {
-   *   useKeys(res.didDocument!.verificationMethod ?? []);
+   *   const keys = res.didDocument!.verificationMethod;
+   *   if (keys) useKeys(keys);
+   *   else show("Danh tính này hiện không có khoá để kiểm chữ ký");
    * } else if (isDeactivated(res)) {
    *   show("Danh tính này đã khai tử");
    * } else {

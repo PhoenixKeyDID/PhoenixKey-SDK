@@ -102,6 +102,22 @@ describe("ResolverModule — tuyến đường + Accept", () => {
     expect(res.didDocument!.assertionMethod).toEqual([]);
   });
 
+  it("OrgDID ký theo ngưỡng: capabilityInvocation mang DID thành viên, không có verificationMethod", async () => {
+    const members = ["did:phoenix:preprod:member-a", "did:phoenix:preprod:member-b"];
+    const org: ResolvedDidDocument = {
+      "@context": ["https://www.w3.org/ns/did/v1"],
+      id: DID,
+      controller: DID,
+      assertionMethod: [],
+      capabilityInvocation: members,
+    };
+    mockRaw(200, envelope({ didDocument: org }));
+    const res = await mod().resolve(DID);
+    expect(isResolved(res)).toBe(true);
+    expect(res.didDocument!.verificationMethod).toBeUndefined();
+    expect(res.didDocument!.capabilityInvocation).toEqual(members);
+  });
+
   it("getJwks hits /.well-known/jwks.json", async () => {
     mockRaw(200, { keys: [{ kty: "OKP", crv: "Ed25519", x: "abc", use: "sig", alg: "EdDSA", kid: "k1" }] });
     const jwks = await mod().getJwks();
