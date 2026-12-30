@@ -178,7 +178,7 @@ export class ResolverModule {
    * ```ts
    * const res = await client.resolver.resolve(did);
    * if (isResolved(res)) {
-   *   useKeys(res.didDocument!.verificationMethod);
+   *   useKeys(res.didDocument!.verificationMethod ?? []);
    * } else if (isDeactivated(res)) {
    *   show("Danh tính này đã khai tử");
    * } else {

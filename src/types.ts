@@ -342,7 +342,12 @@ export type W3CDIDDocument = {
   "@context": string[];
   id: string;
   controller: string;
-  verificationMethod: Array<{
+  /**
+   * Vắng mặt khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá) hoặc chưa có
+   * khoá đang dùng trong sổ. `authentication` và `capabilityInvocation` cũng có thể vắng khi đó.
+   * Vắng không có nghĩa là DID đã vô hiệu: xem `isDeactivated` ở `./resolver`.
+   */
+  verificationMethod?: Array<{
     id: string;
     type: string;
     controller: string;
@@ -353,9 +358,10 @@ export type W3CDIDDocument = {
      */
     publicKeyMultibase: string;
   }>;
-  authentication: string[];
+  authentication?: string[];
+  /** Luôn có. Mảng rỗng nghĩa là không có khoá nào để kiểm chứng chỉ do DID này cấp. */
   assertionMethod: string[];
-  capabilityInvocation: string[];
+  capabilityInvocation?: string[];
   created?: string;
   updated?: string | null;
 };
