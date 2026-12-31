@@ -22,10 +22,11 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils";
 
 import { createFetcher, type FetchOptions } from "./fetcher";
 import { canonicalMessage } from "./internal/canonicalMessage";
+import { assertCardanoNetwork, wrapOffchainMessage, type CardanoNetwork } from "./internal/offchainNetwork";
 
 export const DEVICE_POP_PREFIX = "PHOENIXKEY_DEVICE_POP_V1:";
-export const DEVICE_OFFER_POLL_PREFIX = "PHOENIXKEY_DEVICE_OFFER_POLL_V1:";
-export const DEVICE_OFFER_REJECT_PREFIX = "PHOENIXKEY_DEVICE_OFFER_REJECT_V1:";
+export const DEVICE_OFFER_POLL_PREFIX = "PHOENIXKEY_DEVICE_OFFER_POLL_V2:";
+export const DEVICE_OFFER_REJECT_PREFIX = "PHOENIXKEY_DEVICE_OFFER_REJECT_V2:";
 export const DEVICE_LOOKUP_PREFIX = "PHOENIXKEY_DEVICE_LOOKUP:";
 export const CHILD_DID_CREATE_PREFIX = "PHOENIXKEY_CHILD_DID_CREATE:";
 /** Hashed locally on both sides, never signed and never sent to the server. */
@@ -44,7 +45,7 @@ const PUBLIC_KEY: Record<DeviceKeyType, RegExp> = {
 };
 
 /**
- * Holds the device key. `sign` receives the message itself and returns lowercase
+ * Holds the device key. `sign` receives the message itself, network name included, and returns lowercase
  * hex: the 64-byte signature for Ed25519, or ASN.1 DER of ECDSA over
  * SHA-256(message) for P-256. The private key stays with the implementation,
  * so a TPM or an HSM fits here.
@@ -69,9 +70,15 @@ export type DeviceProofInput = {
   expiresAt: number;
 };
 
-/** What the device key signs to prove it exists, both when offering and when confirming. */
-export function buildDeviceProofMessage(input: DeviceProofInput): Uint8Array {
-  return canonicalMessage(DEVICE_POP_PREFIX, [
+/**
+ * What the device key signs to prove it exists, both when offering and when confirming.
+ *
+ * @param network Network of the server that checks the signature. Default
+ *   `"preprod"`; a mainnet or preview server refuses a signature made with the
+ *   default. The result is already bound to the network: sign it as it is.
+ */
+export function buildDeviceProofMessage(input: DeviceProofInput, network: CardanoNetwork = "preprod"): Uint8Array {
+  const message = canonicalMessage(DEVICE_POP_PREFIX, [
     input.ownerDid,
     "device",
     input.deviceClass,
@@ -81,6 +88,7 @@ export function buildDeviceProofMessage(input: DeviceProofInput): Uint8Array {
     input.nonce,
     String(input.expiresAt),
   ]);
+  return wrapOffchainMessage(network, message);
 }
 
 export type DeviceClaimInput = {
@@ -91,9 +99,15 @@ export type DeviceClaimInput = {
   link: DeviceEnrollmentLink;
 };
 
-/** What the OWNER's key signs to claim an offer. The key and the class come from the scanned link. */
-export function buildDeviceClaimMessage(input: DeviceClaimInput): Uint8Array {
-  return canonicalMessage(CHILD_DID_CREATE_PREFIX, [
+/**
+ * What the OWNER's key signs to claim an offer. The key and the class come from the scanned link.
+ *
+ * @param network Network of the server that checks the signature. Default
+ *   `"preprod"`; a mainnet or preview server refuses a signature made with the
+ *   default. The result is already bound to the network: sign it as it is.
+ */
+export function buildDeviceClaimMessage(input: DeviceClaimInput, network: CardanoNetwork = "preprod"): Uint8Array {
+  const message = canonicalMessage(CHILD_DID_CREATE_PREFIX, [
     input.ownerDid,
     "device",
     input.label,
@@ -103,6 +117,7 @@ export function buildDeviceClaimMessage(input: DeviceClaimInput): Uint8Array {
     input.link.deviceClass,
     input.link.offerId,
   ]);
+  return wrapOffchainMessage(network, message);
 }
 
 // ─── QR link + check code ─────────────────────────────────────────────────────
@@ -253,7 +268,16 @@ const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 export class DeviceEnrollmentModule {
   private fetch: ReturnType<typeof createFetcher>;
 
-  constructor(baseUrl: string) {
+  /**
+   * @param network Network `baseUrl` serves; every signature is bound to it.
+   *   Default `"preprod"`: a mainnet or preview server refuses those signatures.
+   * @throws PhoenixKeyError `offchain_network_unknown` for any other name.
+   */
+  constructor(
+    baseUrl: string,
+    private readonly network: CardanoNetwork = "preprod",
+  ) {
+    assertCardanoNetwork(network);
     this.fetch = createFetcher(baseUrl);
   }
 
@@ -272,7 +296,7 @@ export class DeviceEnrollmentModule {
         offerId: "",
         nonce,
         expiresAt,
-      }),
+      }, this.network),
     );
     const created = await this.fetch<{ offer_id: string; expires_at: string }>(
       "/device/enrollment-offers",
@@ -299,12 +323,26 @@ export class DeviceEnrollmentModule {
     };
   }
 
-  /** Current state of an offer, readable only with the key that made it. */
+  /**
+   * Current state of an offer, readable only with the key that made it.
+   *
+   * Each call signs the current time, so a captured signature stops working.
+   * The server refuses (`device_offer_invalid`) when this machine's clock is
+   * more than 120 seconds away from its own. The time is taken before
+   * `signer.sign()`, so a signer that waits longer than that for someone to
+   * touch it is refused as well.
+   */
   async getOffer(signer: DeviceSigner, offerId: string): Promise<DeviceEnrollmentStatus> {
-    const signature = await signer.sign(canonicalMessage(DEVICE_OFFER_POLL_PREFIX, [offerId]));
+    const signedAt = String(nowSeconds());
+    const signature = await signer.sign(
+      wrapOffchainMessage(this.network, canonicalMessage(DEVICE_OFFER_POLL_PREFIX, [offerId, signedAt])),
+    );
     return this.fetch<DeviceEnrollmentStatus>(
       `/device/enrollment-offers/${encodeURIComponent(offerId)}`,
-      { method: "GET", headers: { "X-Device-Signature": signature } } as FetchOptions,
+      {
+        method: "GET",
+        headers: { "X-Device-Signature": signature, "X-Device-Signed-At": signedAt },
+      } as FetchOptions,
     );
   }
 
@@ -328,7 +366,7 @@ export class DeviceEnrollmentModule {
         offerId: offer.offerId,
         nonce,
         expiresAt,
-      }),
+      }, this.network),
     );
     return this.fetch(
       `/device/enrollment-offers/${encodeURIComponent(offer.offerId)}/confirm`,
@@ -336,10 +374,23 @@ export class DeviceEnrollmentModule {
     );
   }
 
-  /** Refuses the owner who claimed the offer. Final: a new offer is needed afterwards. */
-  async reject(signer: DeviceSigner, offerId: string): Promise<void> {
-    const signature = await signer.sign(canonicalMessage(DEVICE_OFFER_REJECT_PREFIX, [offerId]));
-    await this.fetch(`/device/enrollment-offers/${encodeURIComponent(offerId)}/reject`, {
+  /**
+   * Refuses the owner who claimed the offer. Final: a new offer is needed
+   * afterwards. `ownerDid` is signed: pass the `owner_did` that `getOffer`
+   * returned and you decided to refuse.
+   */
+  async reject(signer: DeviceSigner, offer: { offerId: string; ownerDid: string }): Promise<void> {
+    // Plain JavaScript callers of the older `reject(signer, offerId)` get no type error.
+    if (!offer?.offerId || !offer.ownerDid) {
+      throw new Error("Device enrollment: reject needs { offerId, ownerDid }");
+    }
+    const signature = await signer.sign(
+      wrapOffchainMessage(
+        this.network,
+        canonicalMessage(DEVICE_OFFER_REJECT_PREFIX, [offer.offerId, offer.ownerDid]),
+      ),
+    );
+    await this.fetch(`/device/enrollment-offers/${encodeURIComponent(offer.offerId)}/reject`, {
       method: "POST",
       headers: { "X-Device-Signature": signature },
     } as FetchOptions);
@@ -358,7 +409,10 @@ export class DeviceEnrollmentModule {
     const nonce = randomNonce();
     const expiresAt = nowSeconds() + DEVICE_PROOF_TTL_SECONDS;
     const signature = await signer.sign(
-      new TextEncoder().encode(`${DEVICE_LOOKUP_PREFIX}${signer.publicKeyHex}:${expiresAt}:${nonce}`),
+      wrapOffchainMessage(
+        this.network,
+        new TextEncoder().encode(`${DEVICE_LOOKUP_PREFIX}${signer.publicKeyHex}:${expiresAt}:${nonce}`),
+      ),
     );
     return this.fetch(
       "/device/lookup",

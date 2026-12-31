@@ -36,7 +36,7 @@ const MSG_3002 = "Authorized key not found";
 describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thất bại (#47)", () => {
   it("400 code 2094 ⇒ lỗi mang rawCode 2094 và đúng câu của máy chủ", async () => {
     mockError(400, JSON.stringify({ code: 2094, message: MSG_2094 }));
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     await expect(v.resolveKey(DID)).rejects.toMatchObject({
       name: "PhoenixKeyError",
@@ -49,7 +49,7 @@ describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thấ
 
   it("404 code 3002 ⇒ lỗi mang rawCode 3002 và đúng câu của máy chủ", async () => {
     mockError(404, JSON.stringify({ code: 3002, message: MSG_3002 }));
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     await expect(v.resolvePubkey(DID)).rejects.toMatchObject({
       status: 404,
@@ -61,7 +61,7 @@ describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thấ
 
   it("verifyIntent: lý do trượt mang câu của máy chủ (resolve_failed: <câu>)", async () => {
     mockError(400, JSON.stringify({ code: 2094, message: MSG_2094 }));
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     const out = await v.verifyIntent({ user_did: DID, intent: intent(), signature: "00" });
     expect(out).toMatchObject({ valid: false, reason: `resolve_failed: ${MSG_2094}` });
@@ -69,7 +69,7 @@ describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thấ
 
   it("thân 400 không phải JSON ⇒ resolve_failed như cũ, không bịa mã", async () => {
     mockError(400, "<html>Bad Request</html>", "text/html");
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     // Phải ném đúng PhoenixKeyError để đọc rawCode — không chỉ so chuỗi.
     const err = await v.resolveKey(DID).then(
@@ -85,7 +85,7 @@ describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thấ
 
   it.each(["", "  "])("câu của máy chủ rỗng (%j) ⇒ giữ rawCode, message dùng câu dự phòng", async (message) => {
     mockError(404, JSON.stringify({ code: 3002, message }));
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     await expect(v.resolveKey(DID)).rejects.toMatchObject({
       status: 404,
@@ -97,7 +97,7 @@ describe("PhoenixKeyVerifier — giữ mã lỗi máy chủ khi tra pubkey thấ
 
   it("phong bì JSON mà code không phải số ⇒ không bịa mã, giữ thông điệp cũ", async () => {
     mockError(500, JSON.stringify({ code: "oops", message: "boom" }));
-    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE });
+    const v = new PhoenixKeyVerifier({ phoenixkeyApiUrl: BASE, network: "preprod" });
 
     const err = await v.resolveKey(DID).then(
       () => { throw new Error("expected rejection"); },

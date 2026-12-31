@@ -8,6 +8,7 @@ import { parseArgs } from "util";
 import qrcode from "qrcode-generator";
 
 import { DeviceEnrollmentModule, type DeviceEnrollmentOffer } from "../enrollment";
+import { assertCardanoNetwork, type CardanoNetwork } from "../internal/offchainNetwork";
 import { PhoenixKeyError } from "../types";
 import { enrollDevice, isPhoenixDid, printable, type EnrollIo } from "./enroll";
 import {
@@ -30,6 +31,7 @@ Options
   --class <name>      what this machine is: a-z, 0-9, _ (default: server)
   --key-file <path>   device key (default: ~/.phoenixkey/device.json)
   --api <url>         PhoenixKey API (default: ${DEFAULT_API})
+  --network <name>    network that API serves: preprod, preview, mainnet (default: preprod)
   --json              print the result as one line of JSON on standard output
 
 Exit codes: 0 enrolled/active · 1 error · 2 wrong usage · 3 not enrolled, refused, expired or revoked
@@ -90,6 +92,7 @@ export async function run(argv: string[], term: Terminal): Promise<number> {
         class: { type: "string", default: "server" },
         "key-file": { type: "string", default: join(homedir(), ".phoenixkey", "device.json") },
         api: { type: "string", default: DEFAULT_API },
+        network: { type: "string", default: "preprod" },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -121,7 +124,10 @@ export async function run(argv: string[], term: Terminal): Promise<number> {
   }
   if (!isSafeApi(values.api as string)) return usageError("--api takes an https address (http only for localhost)");
 
-  const api = new DeviceEnrollmentModule(values.api as string);
+  const network = values.network as string;
+  if (!isCardanoNetwork(network)) return usageError("--network takes preprod, preview or mainnet");
+
+  const api = new DeviceEnrollmentModule(values.api as string, network);
   const report = (fields: Record<string, unknown>, text: string): void =>
     term.out(values.json ? `${JSON.stringify(fields)}\n` : `${text}\n`);
 
@@ -234,6 +240,15 @@ async function findDevice(
   }
 }
 
+function isCardanoNetwork(name: string): name is CardanoNetwork {
+  try {
+    assertCardanoNetwork(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isSafeApi(address: string): boolean {
   try {
     const url = new URL(address);
@@ -248,10 +263,10 @@ function isSafeApi(address: string): boolean {
 
 function explain(err: unknown): string {
   if (err instanceof PhoenixKeyError) {
-    const clock =
-      err.code === "device_offer_invalid" || err.code === "device_lookup_proof_invalid"
-        ? "\nIf this machine's clock is wrong by more than five minutes, set it and try again."
-        : "";
+    // Asking about an offer is refused past 2 minutes of clock error, looking a device up past 5.
+    const limit =
+      err.code === "device_offer_invalid" ? "two" : err.code === "device_lookup_proof_invalid" ? "five" : null;
+    const clock = limit ? `\nIf this machine's clock is wrong by more than ${limit} minutes, set it and try again.` : "";
     return `Server refused: ${printable(err.message)} (${err.rawCode ?? err.code})${clock}`;
   }
   if (err instanceof KeyFileError) return err.message;

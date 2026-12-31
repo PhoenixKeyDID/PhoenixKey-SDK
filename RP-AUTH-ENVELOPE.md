@@ -48,6 +48,11 @@ U32BE(n)  = 4 byte, big-endian
 U64BE(n)  = 8 byte, big-endian
 ```
 
+Ngoài Preprod, thứ được ký và băm là `PHOENIXKEY_NET:<mạng>:` ‖ `message_bytes`
+(`preview`, `mainnet`); ở Preprod là `message_bytes` nguyên vẹn. Bên kiểm đặt mạng ở
+`new PhoenixKeyVerifier({ network })`, Python là `PhoenixKeyVerifier(network=…)`. Các
+vector dưới đây là `message_bytes` chưa bọc.
+
 Chữ ký: **ECDSA P-256 (prime256v1) trên `SHA-256(message_bytes)`** — không đổi so
 với hiện tại, chỉ đổi thứ được băm.
 
@@ -164,7 +169,9 @@ mọi phiên đăng nhập gãy tức thì. Nên chuyển theo ba nhịp, và **
    SDK Python 0.2.0, mặc định chỉ nhận v1: `acceptLegacyEnvelope: false` (TS),
    `accept_legacy_envelope=False` (Python). Bên nào còn người ký khuôn cũ thì đặt
    `acceptLegacyEnvelope: true` (Python: `accept_legacy_envelope=True`): khi đó SDK
-   thử v1, trượt thì thử khuôn cũ.
+   thử v1, trượt thì thử khuôn cũ. Chỉ dùng được ở Preprod: khuôn cũ chưa từng được ký
+   ở mạng khác, nên bật nó với `network` khác `preprod` thì hàm dựng ném
+   `legacy_envelope_preprod_only`.
    `VerifyResult.envelope` trả về `"v1"` hoặc `"legacy"` — ghi lại giá trị đó thì
    đo được còn bao nhiêu phần trăm lưu lượng chưa chuyển, thay vì đoán.
 2. **Bên ký chuyển sang v1.** App PhoenixKey và mọi bên tự dựng chữ ký.

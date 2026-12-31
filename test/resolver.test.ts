@@ -15,6 +15,7 @@ import {
   isDeactivated,
   isResolved,
   DidResolutionResult,
+  ResolvedDidDocument,
 } from "../src/resolver";
 import { PhoenixKeyError } from "../src/types";
 
@@ -79,11 +80,44 @@ describe("ResolverModule — tuyến đường + Accept", () => {
   it("verificationMethod mang publicKeyMultibase (tên trên dây) (#57)", async () => {
     mockRaw(200, envelope({ didDocument: OK_DOC }));
     const res = await mod().resolve(DID);
-    const vm = res.didDocument!.verificationMethod[0];
+    const vm = res.didDocument!.verificationMethod![0];
     // Dòng dưới là khẳng định ở mức kiểu: chỉ biên dịch được khi kiểu có `publicKeyMultibase`
     // (`npm run typecheck` biên dịch cả test/; ts-jest bỏ qua kiểu vì isolatedModules).
     const key: string = vm.publicKeyMultibase;
     expect(key).toBe("z6MkExampleOnly");
+  });
+
+  it("tài liệu của DID không có khoá riêng: verificationMethod vắng, vẫn là đã tra được", async () => {
+    const keyless: ResolvedDidDocument = {
+      "@context": ["https://www.w3.org/ns/did/v1"],
+      id: DID,
+      controller: DID,
+      assertionMethod: [],
+    };
+    mockRaw(200, envelope({ didDocument: keyless }));
+    const res = await mod().resolve(DID);
+    expect(isResolved(res)).toBe(true);
+    expect(isDeactivated(res)).toBe(false);
+    expect(res.didDocument!.verificationMethod).toBeUndefined();
+    expect(res.didDocument!.assertionMethod).toEqual([]);
+  });
+
+  it("OrgDID ký theo ngưỡng: capabilityInvocation mang DID thành viên, không có verificationMethod", async () => {
+    const members = ["did:phoenix:preprod:member-a", "did:phoenix:preprod:member-b"];
+    const org: ResolvedDidDocument = {
+      "@context": ["https://www.w3.org/ns/did/v1"],
+      id: DID,
+      controller: DID,
+      assertionMethod: [],
+      capabilityInvocation: members,
+      authorityThreshold: 2,
+    };
+    mockRaw(200, envelope({ didDocument: org }));
+    const res = await mod().resolve(DID);
+    expect(isResolved(res)).toBe(true);
+    expect(res.didDocument!.verificationMethod).toBeUndefined();
+    expect(res.didDocument!.capabilityInvocation).toEqual(members);
+    expect(res.didDocument!.authorityThreshold).toBe(2);
   });
 
   it("getJwks hits /.well-known/jwks.json", async () => {

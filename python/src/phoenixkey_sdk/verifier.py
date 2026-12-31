@@ -21,11 +21,14 @@ from ._http import Fetch, HttpResponse, make_urllib_fetch
 from .canonical import _join_surrogate_pairs, canonical_json_bytes
 from .envelope import encode_legacy_concat, encode_rp_auth_v1
 from .errors import PhoenixKeyError
+from .network import assert_cardano_network, wrap_offchain_message
 
 
 DEFAULT_PHOENIXKEY_API_URL = "https://api.phoenixkey.me/api/v1"
 TIMESTAMP_SKEW_SEC = 60
 DEFAULT_CACHE_TTL_MS = 0
+# Tells "network not given" apart from ``network=None``, which is refused as unknown.
+_NETWORK_NOT_GIVEN: Any = object()
 
 # JavaScript's String.prototype.trim() whitespace set (WhiteSpace + LineTerminator).
 _JS_WHITESPACE = "".join(
@@ -179,7 +182,17 @@ class PhoenixKeyVerifier:
         domain="c"`` give the same bytes), so accepting it by default opens
         signature replay across relying parties. Pass ``True`` explicitly, only
         while migrating signers, and watch ``VerifyResult.envelope == "legacy"``
-        to know when to turn it off.
+        to know when to turn it off. Preprod only: with ``network`` ``"mainnet"``
+        or ``"preview"`` it raises ``legacy_envelope_preprod_only``, because the
+        legacy form was never signed there.
+
+    ``network``
+        Network whose signatures this verifier accepts: the one the API serves.
+        **Default "preprod"**, the network of the default API. Required when
+        ``phoenixkey_api_url`` is any other address: the constructor raises
+        ``verifier_network_required`` rather than guess. A signature made for any
+        other network is ``signature_invalid``; there is no fallback from one
+        network to another.
 
     Python-only knobs: ``fetch`` (inject an HTTP function
     ``(url, headers) -> HttpResponse``), ``timeout`` (seconds, default transport),
@@ -192,6 +205,7 @@ class PhoenixKeyVerifier:
         *,
         cache_ttl_ms: int = DEFAULT_CACHE_TTL_MS,
         accept_legacy_envelope: bool = False,
+        network: str = _NETWORK_NOT_GIVEN,
         fetch: Fetch | None = None,
         timeout: float = 10.0,
         clock: Callable[[], float] = time.time,
@@ -200,6 +214,22 @@ class PhoenixKeyVerifier:
         self._api_url = url.rstrip("/")
         self._cache_ttl_ms = cache_ttl_ms
         self._accept_legacy = accept_legacy_envelope
+        if network is _NETWORK_NOT_GIVEN:
+            if self._api_url != DEFAULT_PHOENIXKEY_API_URL:
+                raise PhoenixKeyError(
+                    status=0,
+                    code="verifier_network_required",
+                    message="PhoenixKeyVerifier: set `network` to the network that `phoenixkey_api_url` serves",
+                )
+            network = "preprod"
+        assert_cardano_network(network)
+        if accept_legacy_envelope and network != "preprod":
+            raise PhoenixKeyError(
+                status=0,
+                code="legacy_envelope_preprod_only",
+                message=f"PhoenixKeyVerifier: accept_legacy_envelope works on preprod only, not on {network}",
+            )
+        self._network = network
         self._fetch: Fetch = fetch if fetch is not None else make_urllib_fetch(timeout)
         self._clock = clock
         self._cache: dict[str, tuple[IdentityPubkey, float]] = {}
@@ -268,6 +298,13 @@ class PhoenixKeyVerifier:
         several devices; it is only a hint for the lookup -- the signature is
         always checked against the key the server returns for that exact
         (DID, key). The caller must still check ``nonce`` uniqueness.
+
+        Covers intents signed through ``/sign``. The ``intent_signature`` of a
+        login session opened with ``sign_intent`` never carries the network name,
+        so on mainnet and preview it is ``signature_invalid`` here. This package has
+        no function for that check; do it yourself: ECDSA P-256 over the SHA-256 of
+        the UTF-8 bytes of the session's ``signing_message``, unwrapped, against the
+        key :meth:`resolve_pubkey` returns.
         """
         ts = intent.get("timestamp") if isinstance(intent, Mapping) else None
         # TypeScript lets a missing timestamp (and NaN) through the skew gate
@@ -366,9 +403,8 @@ class PhoenixKeyVerifier:
                 return VerifyResult(False, user_did, "key_mismatch")
         return key
 
-    @staticmethod
     def _verify_with_key(
-        key: IdentityPubkey, user_did: str, message: bytes, signature_hex: str
+        self, key: IdentityPubkey, user_did: str, message: bytes, signature_hex: str
     ) -> VerifyResult:
         if not isinstance(signature_hex, str):
             return VerifyResult(False, user_did, "verify_failed: signature must be a hex string")
@@ -379,7 +415,11 @@ class PhoenixKeyVerifier:
             return VerifyResult(False, user_did, f"verify_failed: {e}")
         except ValueError:
             return VerifyResult(False, user_did, "signature_invalid")
-        valid = p256_verify_sha256(sig, message, pub)
+        try:
+            signed = wrap_offchain_message(self._network, message)
+        except PhoenixKeyError as e:
+            return VerifyResult(False, user_did, f"verify_failed: {e}")
+        valid = p256_verify_sha256(sig, signed, pub)
         return VerifyResult(valid, user_did, None if valid else "signature_invalid")
 
     def _resolve_via_phoenixkey(self, user_did: str, wanted_hex: str | None) -> IdentityPubkey:

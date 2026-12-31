@@ -21,6 +21,24 @@ function json(body: unknown, status = 200) {
 /** Không có phiên — mọi lời gọi ở đây đều là đường công khai. */
 const identity = () => new IdentityModule(BASE, () => null);
 
+describe("resolveDID", () => {
+  it("trả nguyên tài liệu của DID không có khoá: các trường khoá vắng, không thành mảng rỗng", async () => {
+    const did = "did:phoenix:preprod:abc";
+    const doc = { "@context": ["https://www.w3.org/ns/did/v1"], id: did, controller: did, assertionMethod: [] };
+    const seen: string[] = [];
+    mockFetch(async (url) => {
+      seen.push(url);
+      return json({ code: 1000, message: "ok", result: doc });
+    });
+
+    const got = await identity().resolveDID(did);
+    expect(got).toEqual(doc);
+    expect(got).not.toHaveProperty("verificationMethod");
+    expect(got).not.toHaveProperty("authentication");
+    expect(seen).toEqual([`${BASE}/identity/${encodeURIComponent(did)}/document`]);
+  });
+});
+
 describe("resolveByUsername", () => {
   it("gọi đúng đường công khai và trả DID", async () => {
     const seen: string[] = [];

@@ -6,6 +6,8 @@
  * match backend Jackson convention.
  */
 
+import type { CardanoNetwork } from "./internal/offchainNetwork";
+
 // ─── Client Config ────────────────────────────────────────────────────────────
 
 export type PhoenixKeyConfig = {
@@ -40,8 +42,12 @@ export type PhoenixKeyConfig = {
    */
   sseBaseUrl?: string;
 
-  /** @default "mainnet". Cardano network — match với backend deploy. */
-  environment?: "mainnet" | "preprod";
+  /**
+   * Cardano network `apiBaseUrl` serves. Device enrollment signatures carry it,
+   * so a value that does not match the server gets them refused.
+   * @default "preprod"
+   */
+  environment?: CardanoNetwork;
 
   /**
    * @optional Reserved for Phase 4 client registration.
@@ -65,7 +71,34 @@ export type LoginSessionInit = {
   challenge: string;
   expires_at: number;
   temp_token: string;
+  /** Miền máy chủ chứng thực từ `Origin`; `null` khi phiên không ràng miền. Phiên `same_device` luôn có. */
+  domain?: string | null;
+  /** Cách giao thẻ, chỉ có khi lời gọi `init` đã gửi `delivery`. */
+  delivery?: SessionDelivery;
 };
+
+/**
+ * Cách giao thẻ của một phiên đăng nhập.
+ *
+ * - `"qr"`: thẻ ra ở `stream`/`status` (mặc định).
+ * - `"same_device"`: thẻ chỉ ra ở `AuthModule.completeSession`, đổi bằng mã 6 chữ số ứng dụng hiện.
+ */
+export type SessionDelivery = "qr" | "same_device";
+
+/** Kết quả của `POST /auth/session/{id}/complete`. */
+export type SessionCompletion =
+  | {
+      session_id: string;
+      status: "approved";
+      user_did: string;
+      /** Có ở trang của PhoenixKey. Trang ngoài nhận `app_token` thay cho nó. */
+      session_token?: string;
+      linked_device_token?: string;
+      /** Có ở trang ngoài đã có ServiceDID. */
+      app_token?: string;
+    }
+  /** Thẻ đã giao ở một lượt gọi khác: người dùng phải bắt đầu lại nếu trang không giữ được thẻ. */
+  | { session_id: string; status: "consumed" };
 
 /**
  * Returned by GET /auth/session/{id}/status + emitted via SSE event "approved".
@@ -75,13 +108,25 @@ export type LoginSessionInit = {
  */
 export type LoginSessionStatus = {
   session_id: string;
-  status: "pending" | "approved" | "rejected" | "expired";
+  /**
+   * `awaiting_completion`: phiên `same_device` đã được duyệt, đang chờ mã; không kèm thẻ.
+   * `consumed`: thẻ đã giao một lần rồi; không kèm thẻ.
+   */
+  status:
+    | "pending"
+    | "approved"
+    | "rejected"
+    | "expired"
+    | "awaiting_completion"
+    | "consumed";
   /** Long-lived session token (24h). Có khi status="approved". */
   session_token?: string;
   /** 30-day token cho push-to-device flow lần sau. */
   linked_device_token?: string;
   /** User's DID: `did:phoenix:<genesis>:<hash>` (see method.md §2). */
   user_did?: string;
+  /** Thẻ app 15 phút, thay cho `session_token` khi trang là trang ngoài. */
+  app_token?: string;
 };
 
 /**
@@ -297,7 +342,15 @@ export type W3CDIDDocument = {
   "@context": string[];
   id: string;
   controller: string;
-  verificationMethod: Array<{
+  /**
+   * Vắng mặt khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá), hoặc khi mọi
+   * khoá của nó đã bị thu hồi, ví dụ ngay sau khôi phục. `authentication` và
+   * `capabilityInvocation` cũng có thể vắng khi đó. Không có khoá thì từ chối chữ ký. Khoá bị
+   * thu hồi thì có thể tra lại sau; OrgDID không bao giờ có khoá riêng, quyền ký nằm ở
+   * `controller` (tổ chức một chủ) hoặc ở `capabilityInvocation` (tổ chức ký theo ngưỡng).
+   * Vắng không có nghĩa là DID đã vô hiệu: xem `isDeactivated` ở `./resolver`.
+   */
+  verificationMethod?: Array<{
     id: string;
     type: string;
     controller: string;
@@ -308,9 +361,25 @@ export type W3CDIDDocument = {
      */
     publicKeyMultibase: string;
   }>;
-  authentication: string[];
-  assertionMethod: string[];
-  capabilityInvocation: string[];
+  authentication?: string[];
+  /**
+   * Mảng rỗng nghĩa là không có khoá nào để kiểm chứng chỉ do DID này cấp. Máy chủ bản cũ,
+   * trước PhoenixKey-Database#1271, bỏ hẳn trường này ở tài liệu không khoá; vắng thì hiểu
+   * như mảng rỗng.
+   */
+  assertionMethod?: string[];
+  /**
+   * Thường là id khoá trong `verificationMethod`. Với OrgDID ký theo ngưỡng, đây là DID của
+   * các thành viên, không phải id khoá: tra tài liệu của từng thành viên để lấy khoá, và chỉ
+   * chấp nhận khi đủ {@link authorityThreshold} thành viên khác nhau đã ký.
+   */
+  capabilityInvocation?: string[];
+  /**
+   * Số thành viên tối thiểu phải cùng ký, chỉ có ở OrgDID ký theo ngưỡng. Một chữ ký đúng
+   * không đủ khi số này lớn hơn 1. `capabilityInvocation` mang DID mà thiếu trường này thì từ
+   * chối, đừng coi như ngưỡng bằng 1.
+   */
+  authorityThreshold?: number;
   created?: string;
   updated?: string | null;
 };

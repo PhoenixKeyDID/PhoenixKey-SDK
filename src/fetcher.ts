@@ -43,6 +43,8 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   // phong bì DID Resolution ba phần — xem `ResolverModule.resolve`.
   1305: "not_acceptable",
   1308: "session_role_claim_missing",
+  // Trang ngoài chưa có ServiceDID nên không cấp được `app_token`.
+  1318: "service_did_missing",
   // 133x — đổi thẻ phiên lấy thẻ app (POST /auth/token/exchange)
   1330: "service_did_not_found",
   1331: "redirect_uri_mismatch",
@@ -69,6 +71,14 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   // Phiên do trình duyệt mở: thiếu cookie / cookie của trình duyệt khác.
   1416: "session_browser_binding_missing",
   1417: "session_browser_binding_mismatch",
+  // Máy chủ chưa biết `delivery` cũng trả số này cho `init`; `AuthModule.initSession` đổi tên ca đó.
+  1418: "sign_intent_invalid",
+  // 145x — đăng nhập khi trang và ứng dụng ở cùng một máy (`delivery: "same_device"`)
+  1450: "session_delivery_invalid",
+  1451: "completion_not_available",
+  1452: "completion_code_invalid",
+  1453: "completion_attempts_exceeded",
+  1454: "completion_code_expired",
   2001: "user_not_found",
   2002: "user_did_not_found",
   2003: "user_did_already_exists",
@@ -101,7 +111,7 @@ export const ERROR_CODE_MAP: Record<number, string> = {
   5101: "cardano_tx_failed",
   5102: "cardano_resolve_failed",
   // Ghép thiết bị không màn hình (`/device/enrollment-offers`, `/device/lookup`).
-  // 5320 gộp hai lý do: mã lời ghép không tồn tại, hoặc chữ ký thiết bị sai.
+  // 5320 gộp ba lý do: mã lời ghép không tồn tại, chữ ký thiết bị sai, hoặc giờ ký lệch giờ máy chủ quá 120 giây.
   5320: "device_offer_invalid",
   5321: "device_offer_expired",
   5322: "device_revoked",

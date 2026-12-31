@@ -9,7 +9,7 @@
  *   appId:   "orilife-web-v1",
  *   appName: "OriLife",
  *   domain:  "orilife.com",
- *   environment: "mainnet",
+ *   environment: "preprod",
  * });
  * ```
  */
@@ -126,7 +126,7 @@ export class PhoenixKeyClient {
       domain: config.domain,
       apiBaseUrl,
       sseBaseUrl: config.sseBaseUrl ?? apiBaseUrl,
-      environment: config.environment ?? "mainnet",
+      environment: config.environment ?? "preprod",
       apiKey: config.apiKey,
     };
 
@@ -159,6 +159,7 @@ export class PhoenixKeyClient {
       this.config.sseBaseUrl,
       this.config.domain,
       boundSession.getLinkedDevice,
+      this.config.appId,
     );
 
     this.signRequest = new SignRequestModule(
@@ -177,6 +178,7 @@ export class PhoenixKeyClient {
     this.asset = new AssetModule(
       this.config.apiBaseUrl,
       boundSession.getSessionToken,
+      this.config.environment,
     );
 
     this.activity = new ActivityModule(
@@ -199,7 +201,7 @@ export class PhoenixKeyClient {
       boundSession.getSessionToken,
     );
     this.devices = new DeviceModule(this.config.apiBaseUrl, boundSession.getSessionToken);
-    this.enrollment = new DeviceEnrollmentModule(this.config.apiBaseUrl);
+    this.enrollment = new DeviceEnrollmentModule(this.config.apiBaseUrl, this.config.environment);
     this.guardians = new GuardianModule(
       this.config.apiBaseUrl,
       boundSession.getSessionToken,

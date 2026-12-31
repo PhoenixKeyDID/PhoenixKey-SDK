@@ -4,9 +4,28 @@ Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng s�
 
 ## Chưa phát hành
 
-### Đổi
+### Thêm
+
+- `client.auth.startSameDevice()`, `client.auth.completeSameDevice()`, `takeSameDeviceCompletion()`: đăng nhập khi trang và ứng dụng ở cùng một điện thoại, đổi mã 6 chữ số ứng dụng hiện lấy thẻ. `temp_token` được cất ở `localStorage` theo `appId` cho tới khi hoàn tất, vì ứng dụng mở trang hoàn tất ở một thẻ trình duyệt mới. `startSameDevice` kiểm `scheme` và `localStorage` trước khi mở phiên; `scheme` mà trình duyệt tự xử lý (`https`, `javascript`, `data`…) bị từ chối.
+- `client.auth.getPendingSameDeviceSid()`: `sid` của lượt đăng nhập còn chờ mã, để trang bị tải lại hiện tiếp ô nhập mã. Trả `null` khi không có hoặc đã hết hạn.
+- `client.auth.completeSession()` và `initSession({ delivery })` cho bên tự giữ `temp_token`. Máy chủ không nhận `same_device` thì `initSession` ném `same_device_unsupported`, không trả về một phiên thường; với `delivery: "qr"` lỗi đó là `session_delivery_unsupported`. Phiên `same_device` thiếu `domain` ra `same_device_domain_missing`. Lời đáp mang cả `session_token` lẫn `app_token` ra `invalid_completion_response`.
+- Tên cho các mã lỗi `1318`, `1418`, `1450`–`1454` ở `PhoenixKeyError.code`. Trước đây chúng ra `http_<status>`; số vẫn ở `rawCode`.
+- Tên mạng trong thông điệp ký ngoài chuỗi. Ở `mainnet` và `preview`, byte được ký là `PHOENIXKEY_NET:<mạng>:` rồi tới thông điệp; ở `preprod` byte giữ nguyên. Hàm dùng chung: `wrapOffchainMessage` (TypeScript, có ở cả hai lối vào) và `wrap_offchain_message` (Python). Tên mạng lạ ra lỗi `offchain_network_unknown`; thông điệp đã mang tiền tố ra `offchain_already_wrapped`; thông điệp không phải `Uint8Array` (Python: `bytes`) ra `offchain_message_not_bytes`. Kết quả luôn là mảng mới, kể cả ở `preprod`.
+- `PhoenixKeyVerifier` nhận `network` (TypeScript và Python), mặc định `preprod`. Chữ ký của mạng khác bị từ chối. Bật `acceptLegacyEnvelope` (Python: `accept_legacy_envelope`) với mạng khác `preprod` thì hàm dựng ném `legacy_envelope_preprod_only`: khuôn cũ chỉ có ở Preprod.
+- `DeviceEnrollmentModule`, `buildDeviceProofMessage`, `buildDeviceClaimMessage` nhận tham số `network`, mặc định `preprod`. `DeviceEnrollmentModule` ném `offchain_network_unknown` ngay lúc dựng khi tên mạng lạ. Lệnh `phoenixkey device` có `--network`.
+- `buildAssetMintChallenge` và `createAsset` nhận `network`: ngoài Preprod, tên mạng là trường thứ bảy của thông điệp và được gửi trong thân yêu cầu. `client.asset` lấy mạng từ `environment`; `request.network` khác `environment` thì `createAsset` ném `asset_network_mismatch` trước khi gửi.
+- `environment` nhận thêm `"preview"`.
+
+### Sửa
 
 - `Balance.balance_carp` thành `balance_ring`, `WalletBalances.carp` thành `ring`: token này tên là RING và máy chủ chỉ phát tên đó. Phá vỡ tương thích ở mức kiểu; đơn vị không đổi (ringdrop, 10^9 = 1 RING). Phát hành SAU khi máy chủ đã phát tên mới: gặp máy chủ cũ thì `balance_ring` và `balances.ring` là `undefined`, `BigInt(undefined)` ném lỗi.
+- Kiểu `W3CDIDDocument`: `verificationMethod`, `authentication`, `capabilityInvocation`, `assertionMethod` nay là tuỳ chọn. Máy chủ bỏ hẳn ba trường đầu khi DID không có khoá riêng (OrgDID, DID con tạo không kèm khoá) hoặc khi mọi khoá của nó đã bị thu hồi, ví dụ ngay sau khôi phục. Riêng OrgDID ký theo ngưỡng vẫn có `capabilityInvocation`, mang DID của các thành viên chứ không phải id khoá, kèm trường mới `authorityThreshold`: số thành viên tối thiểu phải cùng ký. Máy chủ bản cũ còn bỏ cả `assertionMethod`; vắng thì hiểu như mảng rỗng. Vì vậy mã đọc thẳng `verificationMethod[0]` hỏng lúc chạy. Mã TypeScript ở chế độ chặt phải xử lý ca vắng. Số minor tăng vì lý do này.
+- `client.enrollment.getOffer()` ký theo khuôn V2: thêm giờ ký, gửi ở header `X-Device-Signed-At`. Máy chủ chỉ nhận chữ ký hỏi trạng thái khi giờ ký lệch giờ máy chủ không quá 120 giây, nên chữ ký bị chép lại hết dùng được sau khoảng đó; trước đây dùng được mãi. Thiết bị có đồng hồ lệch quá 120 giây nhận lỗi `device_offer_invalid`; lệnh `phoenixkey device` nhắc kiểm đồng hồ khi gặp lỗi này.
+- `client.enrollment.reject()` nhận `{ offerId, ownerDid }` thay cho chuỗi `offerId`, và ký cả `ownerDid`: lời từ chối chỉ có hiệu lực với đúng chủ mà thiết bị đã thấy. Gọi theo dạng cũ thì ném lỗi trước khi ký. Số minor tăng vì lý do này.
+- `DEVICE_OFFER_POLL_PREFIX`, `DEVICE_OFFER_REJECT_PREFIX` nay là nhãn `_V2:`. Mã tự dựng thông điệp bằng hai hằng này phải thêm trường `signed_at`, `owner_did`.
+- `LoginSessionStatus.status` thêm `awaiting_completion`, `consumed`; thêm trường `app_token`. Mã TypeScript có `switch` phủ hết các trạng thái cần thêm hai nhánh này. Số minor tăng vì lý do này.
+- `PhoenixKeyVerifier` (TypeScript và Python): đặt `phoenixkeyApiUrl` khác địa chỉ mặc định thì phải khai `network`, nếu không hàm dựng ném `verifier_network_required`. Trước đây không có trường này; nếu để mặc định `preprod`, bên trỏ vào máy chủ mainnet sẽ thấy mọi chữ ký đúng đều bị từ chối. Bên đang tự đặt địa chỉ phải thêm `network`. Số minor tăng vì lý do này.
+- `environment` mặc định là `"preprod"`, trước đây là `"mainnet"`. Trước bản này giá trị đó chưa ảnh hưởng gì; nay `client.enrollment` ký theo nó. Ứng dụng đang gọi máy chủ Preprod mà ghi `environment: "mainnet"`, như mẫu cũ trong `README.md`, phải đổi thành `"preprod"`, nếu không lời xin ghép thiết bị bị từ chối.
 
 ## 0.13.0 — 2026-12-27
 
