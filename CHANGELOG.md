@@ -2,7 +2,7 @@
 
 Dạng đánh số: trước 1.0, thay đổi phá vỡ tương thích tăng số minor (tiền lệ: 0.6.1 → 0.7.0, #34).
 
-## Chưa phát hành
+## 0.14.0 — 2027-01-01
 
 ### Thêm
 
