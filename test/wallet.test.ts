@@ -164,7 +164,7 @@ describe("WalletModule.getBalance — Bearer required", () => {
       address: "addr_test1qz",
       balance_lovelace: "5000000",
       balance_lamp: "36000000000000000",
-      balance_carp: "0",
+      balance_ring: "0",
       balance_magic: "0",
       magic_accrued: "0",
       magic_rate_per_slot: "",
@@ -210,12 +210,12 @@ describe("WalletModule.getAll — GET /wallet/{did}/all", () => {
       {
         kind: "phoenix",
         addresses: { fixed: "addr_test1qfixed" },
-        balances: { lovelace: "2000000", lamp: "1000", carp: "0" },
+        balances: { lovelace: "2000000", lamp: "1000", ring: "0" },
       },
       {
         kind: "standard",
         addresses: { fixed: "addr_test1qs", active: "addr_test1qa", stake: "stake_test1u" },
-        balances: { lovelace: "0", lamp: "0", carp: "7" },
+        balances: { lovelace: "0", lamp: "0", ring: "7" },
       },
     ],
     magic: {
